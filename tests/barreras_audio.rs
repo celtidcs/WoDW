@@ -1,4 +1,4 @@
-//! Barreras del audio (CA-A1–A3, CA-A5, CA-C1, CA-C5): decodificación en el
+//! Barreras del audio: decodificación en el
 //! Worker por bloques, cadena fija 48 kHz estéreo con filtro anti-ultrasonidos
 //! y limitador, identificación por contenido, revisión estructural y segunda
 //! validación en el Maestro. Sin red, sin tarjeta de sonido.
@@ -81,7 +81,7 @@ fn amplitud(pcm: &[i16], frecuencia: f64) -> f64 {
     2.0 * potencia.sqrt() / tramo.len() as f64
 }
 
-/// CA-A1 + CA-A2: los cinco formatos salen a 48 kHz estéreo con su duración y su tono.
+/// Los cinco formatos salen a 48 kHz estéreo con su duración y su tono.
 #[test]
 fn cinco_formatos_salen_a_48_khz_estereo_con_su_tono() {
     for (nombre, datos) in [
@@ -106,7 +106,7 @@ fn cinco_formatos_salen_a_48_khz_estereo_con_su_tono() {
     }
 }
 
-/// CA-A2: lo audible pasa y los ultrasonidos se eliminan (20 kHz ≥ 40 dB por debajo).
+/// Lo audible pasa y los ultrasonidos se eliminan (20 kHz ≥ 40 dB por debajo).
 #[test]
 fn ultrasonidos_se_eliminan() {
     let r = reproducir(
@@ -123,7 +123,7 @@ fn ultrasonidos_se_eliminan() {
     );
 }
 
-/// CA-A2: el limitador impide picos por encima del máximo configurado.
+/// El limitador impide picos por encima del máximo configurado.
 #[test]
 fn limitador_impide_picos() {
     let cfg = ConfiguracionWorker {
@@ -139,7 +139,7 @@ fn limitador_impide_picos() {
     );
 }
 
-/// CA-C1: lo que no es audio se rechaza aunque se declare como audio.
+/// Lo que no es audio se rechaza aunque se declare como audio.
 #[test]
 fn contenido_que_no_es_audio_se_rechaza() {
     let png = include_bytes!("../recursos/icono.png");
@@ -153,7 +153,7 @@ fn contenido_que_no_es_audio_se_rechaza() {
     }
 }
 
-/// CA-C5: estructuras incoherentes se rechazan antes de decodificar.
+/// Estructuras incoherentes se rechazan antes de decodificar.
 #[test]
 fn estructura_incoherente_se_rechaza() {
     // MP4 cuya primera caja declara más bytes de los que hay.
@@ -179,7 +179,7 @@ fn estructura_incoherente_se_rechaza() {
     }
 }
 
-/// CA-A5: el Maestro rechaza bloques incoherentes de un Worker comprometido.
+/// El Maestro rechaza bloques incoherentes de un Worker comprometido.
 #[test]
 fn maestro_rechaza_bloques_incoherentes() {
     let cfg = ConfiguracionWorker::default();
@@ -205,7 +205,7 @@ fn maestro_rechaza_bloques_incoherentes() {
     );
 }
 
-/// CA-C1: los tipos MIME de audio y vídeo se reconocen.
+/// Los tipos MIME de audio y vídeo se reconocen.
 #[test]
 fn tipos_mime_de_medios() {
     for mime in [
@@ -234,7 +234,7 @@ fn tipos_mime_de_medios() {
     assert_eq!(FamiliaMedio::desde_mime("application/pdf"), None);
 }
 
-/// CA-C1: el contenedor debe ser de la familia declarada.
+/// El contenedor debe ser de la familia declarada.
 #[test]
 fn contenedor_de_otra_familia_se_rechaza() {
     let webm = include_bytes!("datos/video.webm");
@@ -248,7 +248,7 @@ fn contenedor_de_otra_familia_se_rechaza() {
     }
 }
 
-/// CA-C5: el primer bloque FLAC debe ser STREAMINFO.
+/// El primer bloque FLAC debe ser STREAMINFO.
 #[test]
 fn flac_sin_streaminfo_se_rechaza() {
     let mut flac = FLAC.to_vec();
@@ -261,7 +261,7 @@ fn flac_sin_streaminfo_se_rechaza() {
     );
 }
 
-/// CA-A2: el remuestreo no deja restos por encima del corte. Un tono de 17 kHz
+/// El remuestreo no deja restos por encima del corte. Un tono de 17 kHz
 /// a 44,1 kHz produce al remuestrear una imagen en 20,9 kHz; el paso bajo
 /// posterior debe dejarla al menos 40 dB por debajo del tono.
 #[test]

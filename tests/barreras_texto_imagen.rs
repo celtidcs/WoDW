@@ -1,4 +1,4 @@
-//! Barreras de la fase 1 de medios: texto (CA-T1–T4) e imagen (CA-I2–I3).
+//! Barreras de la fase 1 de medios: texto e imagen.
 //!
 //! Comprueban el Worker (`procesar_orden`) y la segunda validación del Maestro
 //! con un Worker mentiroso. Sin red ni subprocesos.
@@ -17,7 +17,7 @@ use wodw::maestro::{ContenidoPagina, ServicioNavegacion};
 use wodw::seguridad::enlaces::{evaluar_enlace, AvisoEnlace};
 use wodw::seguridad::texto::limpiar_texto;
 
-/// Caracteres invisibles que CA-T1 obliga a eliminar.
+/// Caracteres invisibles que hay que eliminar.
 const INVISIBLES: &[char] = &[
     '\u{200B}',
     '\u{200C}',
@@ -43,7 +43,7 @@ fn html(cfg: &ConfiguracionWorker, cuerpo: &str) -> RespuestaWorker {
     .expect("respuesta")
 }
 
-/// CA-T1: los invisibles desaparecen del texto, del título y de los enlaces.
+/// Los invisibles desaparecen del texto, del título y de los enlaces.
 #[test]
 fn invisibles_se_eliminan_en_el_worker() {
     let sucio: String = INVISIBLES.iter().fold(String::from("ho"), |mut s, c| {
@@ -71,13 +71,13 @@ fn invisibles_se_eliminan_en_el_worker() {
     }
 }
 
-/// CA-T2: forma normal C.
+/// Forma normal C.
 #[test]
 fn texto_se_normaliza_a_nfc() {
     assert_eq!(limpiar_texto("e\u{301}"), "\u{e9}");
 }
 
-/// CA-T3: enlaces engañosos y punycode.
+/// Enlaces engañosos y punycode.
 #[test]
 fn enlaces_enganosos_se_marcan() {
     assert_eq!(
@@ -106,7 +106,7 @@ fn enlaces_enganosos_se_marcan() {
     assert_eq!(evaluar_enlace("archivo.txt", "http://a.onion/x"), None);
 }
 
-/// CA-T4: tope de caracteres en el Worker.
+/// Tope de caracteres en el Worker.
 #[test]
 fn texto_largo_se_recorta_y_se_avisa() {
     let cfg = ConfiguracionWorker {
@@ -145,7 +145,7 @@ fn imagen(cfg: &ConfiguracionWorker, formato: FormatoImagen, datos: Vec<u8>) -> 
     .expect("respuesta")
 }
 
-/// CA-I2: límite 4K en cualquier orientación, sin reducir lo que cabe.
+/// Límite 4K en cualquier orientación, sin reducir lo que cabe.
 #[test]
 fn imagen_por_encima_de_4k_se_rechaza_y_la_que_cabe_no_se_reduce() {
     let cfg = ConfiguracionWorker::default();
@@ -168,7 +168,7 @@ fn imagen_por_encima_de_4k_se_rechaza_y_la_que_cabe_no_se_reduce() {
     }
 }
 
-/// CA-I3: de un GIF animado solo sale el primer fotograma.
+/// De un GIF animado solo sale el primer fotograma.
 #[test]
 fn gif_animado_entrega_el_primer_fotograma() {
     use image::codecs::gif::GifEncoder;
@@ -239,7 +239,7 @@ fn servicio(
     )
 }
 
-/// CA-T1–T4 en el Maestro: un Worker comprometido no cuela invisibles, Bidi ni
+/// En el Maestro: un Worker comprometido no cuela invisibles, Bidi ni
 /// texto sin tope, y los enlaces llegan revisados.
 #[tokio::test]
 async fn maestro_vuelve_a_limpiar_el_texto_del_worker() {
@@ -284,7 +284,7 @@ async fn maestro_vuelve_a_limpiar_el_texto_del_worker() {
     );
 }
 
-/// CA-I2 en el Maestro: una imagen por encima de 4K es un incidente.
+/// En el Maestro: una imagen por encima de 4K es un incidente.
 #[tokio::test]
 async fn maestro_rechaza_imagen_por_encima_de_4k() {
     let s = servicio(

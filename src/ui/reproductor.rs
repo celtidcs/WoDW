@@ -1,4 +1,4 @@
-//! Reproductor de la interfaz (CA-A4): nada suena solo; se reproduce al
+//! Reproductor de la interfaz: nada suena solo; se reproduce al
 //! pulsar «Reproducir» y se detiene al cambiar o cerrar la pestaña, al navegar
 //! a otra cosa, en la purga por inactividad y con el pánico.
 //!

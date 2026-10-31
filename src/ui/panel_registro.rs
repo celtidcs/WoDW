@@ -1,4 +1,4 @@
-//! Panel del registro de la sesión (CA-RS1–RS2): elegir qué se registra y
+//! Panel del registro de la sesión: elegir qué se registra y
 //! cómo se guarda, con la explicación de cada opción a la vista y una
 //! confirmación expresa antes de activar la opción más reveladora.
 

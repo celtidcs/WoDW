@@ -26,10 +26,8 @@ struct MuestraMp4 {
 /// Decodificador de una pista MP4.
 enum DecodificadorMp4 {
     H264 {
-        decodificador: Box<openh264::decoder::Decoder>,
-        longitud_nal: usize,
-        cabecera: Option<Vec<u8>>,
-        /// Marcas de presentación pendientes: OpenH264 entrega en orden de
+        decodificador: Box<h264::DecodificadorH264>,
+        /// Marcas de presentación pendientes: el decodificador entrega en orden de
         /// presentación, así que cada fotograma toma la menor.
         marcas: BinaryHeap<Reverse<u64>>,
     },
@@ -79,11 +77,9 @@ fn decodificador_para(
     cfg: &ConfiguracionWorker,
 ) -> Result<DecodificadorMp4, RechazoVideo> {
     if codec.starts_with(CODEC_H264) {
-        let h264 = h264::preparar(configuracion).map_err(RechazoVideo::Invalido)?;
+        let decodificador = h264::DecodificadorH264::preparar(configuracion, cfg)?;
         Ok(DecodificadorMp4::H264 {
-            decodificador: h264.decodificador,
-            longitud_nal: h264.longitud_nal,
-            cabecera: Some(h264.cabecera),
+            decodificador: Box::new(decodificador),
             marcas: BinaryHeap::new(),
         })
     } else if codec.starts_with(CODEC_AV1) {
@@ -131,23 +127,11 @@ impl FuenteVideo for FuenteMp4 {
         match &mut self.decodificador {
             DecodificadorMp4::H264 {
                 decodificador,
-                longitud_nal,
-                cabecera,
                 marcas,
             } => {
-                let mut paquete = cabecera.take().unwrap_or_default();
-                paquete.extend(h264::a_annex_b(datos, *longitud_nal)?);
                 marcas.push(Reverse(muestra.marca_ms));
-                let imagen = decodificador
-                    .decode(&paquete)
-                    .map_err(|e| format!("flujo H.264 inválido: {e}"))?;
-                match imagen {
-                    Some(imagen) => {
-                        let marca = marcas.pop().map_or(0, |Reverse(m)| m);
-                        Ok(Some(vec![h264::a_rgba(&imagen, marca, &self.cfg)?]))
-                    }
-                    None => Ok(Some(Vec::new())),
-                }
+                let imagenes = decodificador.decodificar(datos, &self.cfg)?;
+                fotogramas_h264(&imagenes, marcas, &self.cfg).map(Some)
             }
             DecodificadorMp4::Av1(d) => {
                 let marca = i64::try_from(muestra.marca_ms).unwrap_or(i64::MAX);
@@ -164,20 +148,27 @@ impl FuenteMp4 {
             DecodificadorMp4::H264 {
                 decodificador,
                 marcas,
-                ..
-            } => {
-                let restantes = decodificador
-                    .flush_remaining()
-                    .map_err(|e| format!("flujo H.264 inválido: {e}"))?;
-                restantes
-                    .iter()
-                    .map(|imagen| {
-                        let marca = marcas.pop().map_or(0, |Reverse(m)| m);
-                        h264::a_rgba(imagen, marca, &self.cfg)
-                    })
-                    .collect()
-            }
+            } => fotogramas_h264(&decodificador.vaciar(), marcas, &self.cfg),
             DecodificadorMp4::Av1(d) => fotogramas_av1(d.terminar()?, &self.cfg),
         }
     }
+}
+
+/// Convierte a RGBA imágenes H.264 ya en orden de presentación; cada una toma la menor marca
+/// pendiente.
+///
+/// # Errors
+/// Descripción si una imagen no se puede reconstruir.
+fn fotogramas_h264(
+    imagenes: &[rusty_h264_common::YuvFrame],
+    marcas: &mut BinaryHeap<Reverse<u64>>,
+    cfg: &ConfiguracionWorker,
+) -> Result<Vec<FotogramaVideo>, String> {
+    imagenes
+        .iter()
+        .map(|imagen| {
+            let marca = marcas.pop().map_or(0, |Reverse(m)| m);
+            h264::a_rgba(imagen, marca, cfg)
+        })
+        .collect()
 }

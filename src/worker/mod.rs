@@ -18,6 +18,7 @@ use crate::configuracion::{ConfiguracionWodw, ConfiguracionWorker};
 use crate::error::{ErrorApp, Resultado};
 use crate::ipc::mensajes::{FormatoImagen, IdTareaIpc, OrdenWorker, RespuestaWorker};
 use crate::ipc::CanalIpc;
+use crate::seguridad::memoria_bloqueada::{configurar, AlAgotarCuota, PoliticaBloqueo};
 use imagen::RechazoImagen;
 use medios::{RechazoMedio, SesionMedio};
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -26,6 +27,10 @@ use tokio::io::{AsyncRead, AsyncWrite};
 pub const ARGUMENTO_MODO_WORKER: &str = "--modo-worker";
 /// Argumento que precede a los parámetros del Worker serializados en TOML.
 pub const ARGUMENTO_PARAMETROS_WORKER: &str = "--parametros-worker";
+/// Argumento que desactiva el bloqueo de memoria del Worker (`[seguridad]
+/// bloquear_memoria = false`). Sin él, el Worker bloquea: si falta, se falla
+/// del lado seguro.
+pub const ARGUMENTO_SIN_BLOQUEO_MEMORIA: &str = "--sin-bloqueo-memoria";
 
 /// Punto de entrada del modo Worker.
 ///
@@ -38,6 +43,10 @@ pub const ARGUMENTO_PARAMETROS_WORKER: &str = "--parametros-worker";
 /// si el confinamiento no puede aplicarse y los errores del canal IPC.
 pub fn ejecutar_proceso_worker(argumentos: &[String]) -> Resultado<()> {
     let cfg = parametros_desde_argumentos(argumentos)?;
+    bloquear_memoria_worker(politica_bloqueo_worker(
+        argumentos,
+        cfg.memoria_maxima_worker_bytes,
+    ));
     sandbox::aplicar_sandbox_proceso_actual(cfg.memoria_maxima_worker_bytes)?;
     // Los decodificadores de vídeo usan marcos de pila grandes: el hilo
     // principal de Windows (1 MiB) se desbordaba con H.264 y AV1
@@ -62,6 +71,41 @@ pub fn ejecutar_proceso_worker(argumentos: &[String]) -> Resultado<()> {
                 "el hilo del Worker terminó de forma anómala".to_string(),
             ))
         })
+}
+
+/// Política de bloqueo de memoria del Worker según sus argumentos.
+///
+/// Bloquea salvo que llegue [`ARGUMENTO_SIN_BLOQUEO_MEMORIA`]; su tope es el de
+/// su memoria (`tope_bytes`: el Job Object en Windows, `RLIMIT_AS` en Linux),
+/// porque por encima el proceso muere igualmente; y si un bloque no se puede
+/// bloquear, termina con su código propio (es desechable y el Maestro lo anota
+/// como incidente).
+pub fn politica_bloqueo_worker(argumentos: &[String], tope_bytes: u64) -> PoliticaBloqueo {
+    PoliticaBloqueo {
+        activo: !argumentos
+            .iter()
+            .any(|a| a == ARGUMENTO_SIN_BLOQUEO_MEMORIA),
+        tope_bytes,
+        al_agotar: AlAgotarCuota::Terminar,
+    }
+}
+
+/// Aplica la política antes de confinarse y de recibir ningún dato. En Linux el
+/// aviso de un límite corto lo da el Maestro, que hereda el mismo
+/// `RLIMIT_MEMLOCK`.
+fn bloquear_memoria_worker(politica: PoliticaBloqueo) {
+    configurar(politica);
+    // Un límite corto lo avisa el Maestro; un `mlockall` fallido con límite
+    // suficiente aplica la política del Worker (termina con su código).
+    #[cfg(target_os = "linux")]
+    if politica.activo {
+        use crate::seguridad::memoria_bloqueada::{linux, notificar_fallo_bloqueo};
+        if let Some(codigo) =
+            linux::bloquear_proceso(Some(politica.tope_bytes)).and_then(|a| a.codigo_fallo())
+        {
+            notificar_fallo_bloqueo(codigo);
+        }
+    }
 }
 
 /// Pila del hilo de trabajo del Worker: 16 MiB, holgado para los

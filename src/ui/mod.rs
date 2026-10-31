@@ -1,5 +1,6 @@
 //! Interfaz gráfica nativa en `egui`/`eframe`, sin WebView ni JavaScript.
 
+pub mod anticaptura;
 pub mod antifingerprint;
 pub mod app;
 pub mod contenido;

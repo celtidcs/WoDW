@@ -1,6 +1,6 @@
 [package]
 name = "wodw"
-version = "0.2.1"
+version = "0.3.0"
 edition = "2021"
 authors = ["celtidcs"]
 default-run = "wodw"
@@ -39,8 +39,14 @@ tracing = "0.1"
 tracing-subscriber = "0.3"
 egui = "0.36"
 eframe = "0.36"
+raw-window-handle = "0.6"
 toml = "0.8"
 url = "2.5"
+# Descompresión de respuestas (gzip/deflate, brotli y zstd), todo en Rust: WoDW anuncia los mismos
+# formatos que Tor Browser.
+flate2 = "1"
+brotli-decompressor = "5"
+ruzstd = "0.9.1"
 # Suma de control de las direcciones onion v3 (rend-spec-v3); ya las usa Arti.
 sha3 = "0.10"
 data-encoding = "2"
@@ -52,10 +58,16 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 avif-parse = "2"
 # Audio: contenedores y códecs en Rust sin `unsafe` (solo los de la lista cerrada de WoDW).
 symphonia = { version = "0.6", default-features = false, features = ["mp3", "vorbis", "flac", "wav", "pcm", "aac", "isomp4", "ogg", "mkv"] }
-opus-decoder = "0.1"
-# Vídeo: contenedores en Rust; H.264 con OpenH264 de Cisco (C, compilado desde su fuente) que
-# solo se ejecuta dentro del Worker confinado y sin red.
-openh264 = { version = "0.9", default-features = false, features = ["source"] }
+# Opus con copus_decoder (GPL-3.0-or-later), la versión corregida y auditada de opus-decoder 0.1.1:
+# sin los registros de depuración que la original escribía en rutas fijas del equipo de su autor, y
+# desde la 0.2.0 más cerca de libopus 1.6.1 (ocultación de pérdidas, transiciones de modo).
+# Fijada a la etiqueta v0.2.1 por su commit exacto.
+copus_decoder = { git = "https://github.com/celtidcs/copus_decoder", rev = "784f021273afebbd57905a406761805dee4f8f4d" }
+# Vídeo: contenedores en Rust; H.264 con nuestra copia corregida de rusty_h264 (BSD-2-Clause,
+# Mata Network), en Rust sin `unsafe` y sin la característica `asm` (que arrastraría
+# rusty_h264-accel); ver parches/rusty_h264-decoder-0.16.0/PARCHE-WODW.md.
+rusty_h264-decoder = { path = "parches/rusty_h264-decoder-0.16.0", default-features = false }
+rusty_h264-common = { path = "parches/rusty_h264-common-0.16.0", default-features = false, features = ["std"] }
 re_rav1d = { version = "0.1", default-features = false, features = ["bitdepth_8"] }
 unicode-normalization = "0.1"
 cpal = "0.18"
@@ -71,6 +83,7 @@ windows-sys = { version = "0.52", features = [
     "Win32_Security",
     "Win32_Security_Isolation",
     "Win32_System_Memory",
+    "Win32_System_Power",
     "Win32_System_SystemServices",
     "Win32_System_Pipes",
     "Win32_System_Kernel",
@@ -80,12 +93,23 @@ windows-sys = { version = "0.52", features = [
     "Win32_System_Diagnostics_Debug",
     "Win32_UI_WindowsAndMessaging",
     "Win32_System_StationsAndDesktops",
+    "Win32_System_ProcessStatus",
+    "Win32_System_DataExchange",
 ] }
+# Asignador de la memoria bloqueada: reparte bloques que se bloquean una sola vez con
+# VirtualLock, en vez de una llamada por asignación (×12 a ×74 más lento, medido). MIT.
+talc = "=5.1.1"
+# Cerrojo del asignador anterior: un spinlock que no asigna memoria (parking_lot sí, y dentro
+# del asignador global eso desborda la pila, comprobado). MIT o Apache-2.0.
+spinning_top = "0.3"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
 landlock = "0.4"
 seccompiler = "0.5"
+# Vaciado del portapapeles efímero en Linux (X11). Ya la usa `egui-winit` para copiar: no añade
+# ningún paquete a Cargo.lock. Sin imágenes: solo se lee y se vacía texto. MIT o Apache-2.0.
+arboard = { version = "3.6", default-features = false }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"
@@ -93,6 +117,18 @@ winresource = "0.1"
 [dev-dependencies]
 # Solo para la barrera tests/parche_saturating_time.rs (Arti ya la usa como dependencia indirecta).
 saturating-time = "0.5"
+# Solo para generar datos comprimidos en tests/barreras_descompresion.rs.
+brotli = "8"
+# Solo para la barrera tests/barreras_firma.rs (huella de la clave pública de firma).
+sha2 = "0.10"
+# Reloj de Tokio en pausa para las barreras con plazos (tests/barreras_puentes_automaticos.rs);
+# es la misma dependencia que ya se usa, con una función más.
+tokio = { version = "1.38", features = ["test-util"] }
+
+[target.'cfg(windows)'.dev-dependencies]
+# Solo para la prueba real del portapapeles en tests/barreras_portapapeles.rs (copiar como otro
+# programa). Ya la trae `arboard`, así que no añade paquetes a Cargo.lock. Licencia BSL-1.0.
+clipboard-win = "5"
 
 # TEMPORAL: corrige el bloqueo de Arti en Windows (Arti #2678 y #2726). Retirar en cuanto Arti
 # publique la corrección; ver parches/saturating-time/PARCHE-WODW.md.

@@ -5,6 +5,7 @@
 //! otro hilo. Al soltar la [`ConexionSesion`], el runtime se detiene y
 //! los sub-Workers en curso se destruyen (`kill_on_drop`).
 
+use crate::configuracion::rutas::{carpeta_del_programa, directorio_canarios};
 use crate::configuracion::{ConfiguracionActualizaciones, ConfiguracionWodw};
 use crate::error::Resultado;
 use crate::ids::eventos::EventoDefensivo;
@@ -15,6 +16,7 @@ use crate::maestro::medios::{FaseReproduccion, ManejadorReproduccion};
 use crate::maestro::navegacion::incidentes::RespuestaAutomatica;
 use crate::maestro::navegacion::{FalloNavegacion, ResultadoNavegacion, ServicioNavegacion};
 use crate::maestro::proceso_worker::ProcesadorSubworker;
+use crate::maestro::red::plan_arranque::{recorrer_plan, FalloIntento, PlanArranque, ViaConexion};
 use crate::maestro::red::ClienteTor;
 use crate::maestro::versiones::{interpretar_ultima_version, VersionNueva};
 use crate::seguridad::{GestorCanarios, HoneypotRam, TrampaMemoria};
@@ -29,8 +31,6 @@ const INTERVALO_SONDEO_ARRANQUE: Duration = Duration::from_millis(500);
 const ETIQUETA_TRAMPA: &str = "clave_privada_sesion";
 /// Cebo de la trampa de memoria (verosímil, sin valor real).
 const CEBO_TRAMPA: &[u8] = b"-----BEGIN OPENSSH PRIVATE KEY-----senuelo";
-/// Subdirectorio temporal por defecto de los canarios.
-const SUBDIRECTORIO_CANARIOS: &str = "wodw-canarios";
 
 /// Orden de la interfaz a la sesión.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,12 +68,17 @@ pub enum OrdenSesion {
 /// Estado del arranque de Tor.
 #[derive(Debug, Clone, PartialEq)]
 pub enum EstadoTor {
-    /// Conectando; fracción de progreso entre 0 y 1.
-    Conectando(f32),
+    /// Conectando por `via`; `fraccion` es el progreso entre 0 y 1.
+    Conectando {
+        /// Progreso entre 0 y 1.
+        fraccion: f32,
+        /// Vía que se está probando.
+        via: ViaConexion,
+    },
     /// Listo para navegar.
     Listo,
-    /// Fallo de arranque.
-    Error(String),
+    /// Fallo de arranque: lo que se ha probado y por qué falló cada vía.
+    Error(Vec<FalloIntento>),
 }
 
 /// Evento de la sesión hacia la interfaz.
@@ -124,11 +129,29 @@ impl AvisoInterfaz {
 type ServicioReal = ServicioNavegacion<Arc<ClienteTor>, ProcesadorSubworker>;
 
 /// Extremo de la sesión que posee la interfaz.
+///
+/// Al soltarla se cierra el canal de órdenes y se espera a que la sesión
+/// termine (Tor tiene `[tor] ms_espera_cierre` para soltar sus archivos), para
+/// que la carpeta sin rastro se pueda borrar.
 pub struct ConexionSesion {
     ordenes: mpsc::UnboundedSender<OrdenSesion>,
     eventos: canal_std::Receiver<EventoSesion>,
     control_ids: ControlIds,
-    _hilo: std::thread::JoinHandle<()>,
+    hilo: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Drop for ConexionSesion {
+    fn drop(&mut self) {
+        // Soltar el único emisor termina el bucle de órdenes de la sesión; el
+        // hilo acaba como mucho `espera_cierre` después (`shutdown_timeout`).
+        let (cerrado, _) = mpsc::unbounded_channel();
+        drop(std::mem::replace(&mut self.ordenes, cerrado));
+        if let Some(hilo) = self.hilo.take() {
+            if hilo.join().is_err() {
+                tracing::error!("la sesión terminó con un pánico al cerrar");
+            }
+        }
+    }
 }
 
 impl ConexionSesion {
@@ -171,14 +194,20 @@ pub fn iniciar_sesion(
     let (ordenes, rx_ordenes) = mpsc::unbounded_channel();
     let (control_ids, nucleo) =
         runtime.block_on(async { construir_nucleo(&cfg, ejecutable, aviso.clone()) })?;
+    let espera_cierre = Duration::from_millis(cfg.tor.ms_espera_cierre);
     let hilo = std::thread::Builder::new()
         .name("wodw-sesion".to_string())
-        .spawn(move || runtime.block_on(ejecutar(nucleo, cfg, aviso, rx_ordenes)))?;
+        .spawn(move || {
+            runtime.block_on(ejecutar(nucleo, cfg, aviso, rx_ordenes));
+            // Termina también las tareas de fondo (arranque de Tor, avisos),
+            // que retienen el cliente y sus archivos.
+            runtime.shutdown_timeout(espera_cierre);
+        })?;
     Ok(ConexionSesion {
         ordenes,
         eventos,
         control_ids,
-        _hilo: hilo,
+        hilo: Some(hilo),
     })
 }
 
@@ -213,7 +242,8 @@ fn construir_nucleo(
         cfg.automatizacion.bloquear_hosts_hostiles,
         Some(emisor.clone()),
     );
-    let procesador = ProcesadorSubworker::nuevo(ejecutable, cfg.worker.clone())?;
+    let procesador = ProcesadorSubworker::nuevo(ejecutable, cfg.worker.clone())?
+        .con_bloqueo_memoria(cfg.seguridad.bloquear_memoria);
     let servicio = Arc::new(
         ServicioNavegacion::nuevo(
             cliente.clone(),
@@ -241,11 +271,7 @@ fn sembrar_canarios(cfg: &ConfiguracionWodw) -> Resultado<Option<GestorCanarios>
     if !cfg.canarios.habilitados {
         return Ok(None);
     }
-    let directorio = cfg
-        .canarios
-        .directorio
-        .clone()
-        .unwrap_or_else(|| std::env::temp_dir().join(SUBDIRECTORIO_CANARIOS));
+    let directorio = directorio_canarios(&cfg.canarios, &carpeta_del_programa()?);
     GestorCanarios::sembrar(&directorio).map(Some)
 }
 
@@ -259,6 +285,7 @@ async fn ejecutar(
     tokio::spawn(arrancar_tor(
         nucleo.cliente.clone(),
         aviso.clone(),
+        PlanArranque::desde_configuracion(&cfg.tor),
         cfg.actualizaciones.clone(),
     ));
     let intervalo = Duration::from_millis(cfg.ids.intervalo_verificacion_ms);
@@ -382,36 +409,59 @@ async fn reproducir(
     }
 }
 
-/// Arranca Tor e informa del progreso; conectado, consulta si hay versión nueva.
+/// Arranca Tor por las vías del plan de `[tor]` e informa del progreso;
+/// conectado, consulta si hay versión nueva.
 async fn arrancar_tor(
     cliente: Arc<ClienteTor>,
     aviso: AvisoInterfaz,
+    plan: PlanArranque,
     actualizaciones: ConfiguracionActualizaciones,
 ) {
-    let sondeo = {
-        let cliente = cliente.clone();
-        let aviso = aviso.clone();
-        tokio::spawn(async move {
-            loop {
-                let estado = cliente.estado_arranque();
-                if estado.listo {
-                    return;
-                }
-                aviso.enviar(EventoSesion::Tor(EstadoTor::Conectando(estado.fraccion)));
-                tokio::time::sleep(INTERVALO_SONDEO_ARRANQUE).await;
-            }
-        })
-    };
-    let resultado = cliente.arrancar().await;
-    sondeo.abort();
+    let mut sondeo: Option<tokio::task::JoinHandle<()>> = None;
+    let resultado = recorrer_plan(&*cliente, &plan, |via| {
+        if let Some(anterior) = sondeo.replace(sondear_arranque(&cliente, &aviso, via)) {
+            anterior.abort();
+        }
+    })
+    .await;
+    if let Some(sondeo) = sondeo {
+        sondeo.abort();
+    }
     let conectado = resultado.is_ok();
     aviso.enviar(EventoSesion::Tor(match resultado {
-        Ok(()) => EstadoTor::Listo,
-        Err(e) => EstadoTor::Error(e.to_string()),
+        Ok(via) => {
+            tracing::info!(?via, "conectado a Tor");
+            EstadoTor::Listo
+        }
+        Err(fallos) => EstadoTor::Error(fallos),
     }));
     if conectado && actualizaciones.comprobar_al_iniciar {
         comprobar_version(&cliente, &aviso, &actualizaciones).await;
     }
+}
+
+/// Tarea que avisa del progreso del arranque por `via` hasta que Tor está
+/// listo (o hasta que se aborta al pasar a otra vía).
+fn sondear_arranque(
+    cliente: &Arc<ClienteTor>,
+    aviso: &AvisoInterfaz,
+    via: ViaConexion,
+) -> tokio::task::JoinHandle<()> {
+    let cliente = cliente.clone();
+    let aviso = aviso.clone();
+    tokio::spawn(async move {
+        loop {
+            let estado = cliente.estado_arranque();
+            if estado.listo {
+                return;
+            }
+            aviso.enviar(EventoSesion::Tor(EstadoTor::Conectando {
+                fraccion: estado.fraccion,
+                via,
+            }));
+            tokio::time::sleep(INTERVALO_SONDEO_ARRANQUE).await;
+        }
+    })
 }
 
 /// Aislamiento propio de la consulta de versiones: no comparte circuito con

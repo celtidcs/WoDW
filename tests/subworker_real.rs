@@ -129,7 +129,7 @@ async fn subworker_confinado_decodifica_video() {
     }
 }
 
-/// CA-C3: un Worker que necesita más memoria de la permitida muere sin
+/// Un Worker que necesita más memoria de la permitida muere sin
 /// afectar al Maestro; con el límite por defecto, la misma orden se atiende.
 #[tokio::test]
 async fn worker_sin_memoria_suficiente_muere_sin_afectar_al_maestro() {

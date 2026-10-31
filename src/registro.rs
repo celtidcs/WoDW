@@ -1,4 +1,4 @@
-//! Registro de la sesión (CA-RS1–RS5), independiente de la interfaz.
+//! Registro de la sesión, independiente de la interfaz.
 //!
 //! El usuario elige **qué** se registra ([`ContenidoRegistro`]) y **cómo** se
 //! guarda ([`GuardadoRegistro`]). El registro vive en memoria con un tope de
@@ -30,6 +30,9 @@ pub enum CategoriaRegistro {
     Navegacion,
     /// Reproducción iniciada (solo en el contenido Completo).
     Reproduccion,
+    /// Estado del bloqueo de memoria cuando no es un incidente (por ejemplo, sin
+    /// intercambio en disco).
+    Memoria,
 }
 
 impl CategoriaRegistro {
@@ -48,6 +51,7 @@ impl CategoriaRegistro {
             Self::Version => "Versión",
             Self::Navegacion => "Navegación",
             Self::Reproduccion => "Reproducción",
+            Self::Memoria => "Memoria",
         }
     }
 }

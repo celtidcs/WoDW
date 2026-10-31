@@ -1,4 +1,4 @@
-//! Barreras de las direcciones onion v3 (CA-21-1): además del formato, la
+//! Barreras de las direcciones onion v3: además del formato, la
 //! suma de control de rend-spec-v3 §6 (SHA3-256 de «.onion checksum», clave
 //! y versión). Una dirección mal copiada tiene buen aspecto pero no existe.
 

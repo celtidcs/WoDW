@@ -25,13 +25,22 @@ impl CacheImagen {
     }
 }
 
-/// Dibuja la pestaña; devuelve la URL de un enlace pulsado, si alguno.
+/// Lo que el usuario pide desde el contenido de la pestaña.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AccionContenido {
+    /// Abrir una dirección (enlace, medio o la verificada de un aviso).
+    Abrir(String),
+    /// Abrir una dirección gemela pese al aviso.
+    AbrirGemela,
+}
+
+/// Dibuja la pestaña; devuelve lo que el usuario haya pulsado, si algo.
 pub fn mostrar_pestana(
     ui: &mut Ui,
     pestana: &Pestana,
     catalogo: &CatalogoMotores,
     cache: &mut CacheImagen,
-) -> Option<String> {
+) -> Option<AccionContenido> {
     match pestana.contenido() {
         EstadoContenido::Bienvenida => {
             bienvenida(ui, catalogo);
@@ -48,8 +57,24 @@ pub fn mostrar_pestana(
             ui.colored_label(egui::Color32::RED, mensaje);
             None
         }
-        EstadoContenido::Pagina(contenido) => pagina(ui, pestana.id(), contenido, cache),
+        EstadoContenido::AvisoGemela { pedida, verificada } => aviso_gemela(ui, pedida, verificada),
+        EstadoContenido::Pagina(contenido) => {
+            pagina(ui, pestana.id(), contenido, cache).map(AccionContenido::Abrir)
+        }
     }
+}
+
+fn aviso_gemela(ui: &mut Ui, pedida: &str, verificada: &str) -> Option<AccionContenido> {
+    ui.heading(RichText::new(textos::AVISO_GEMELA).color(egui::Color32::RED));
+    ui.label(textos::explicacion_gemela(pedida, verificada));
+    ui.add_space(ESPACIO_BLOQUE);
+    if ui.button(textos::BOTON_ABRIR_VERIFICADA).clicked() {
+        return Some(AccionContenido::Abrir(verificada.to_string()));
+    }
+    ui.add_space(ESPACIO_BLOQUE);
+    ui.button(textos::BOTON_ABRIR_GEMELA)
+        .clicked()
+        .then_some(AccionContenido::AbrirGemela)
 }
 
 fn bienvenida(ui: &mut Ui, catalogo: &CatalogoMotores) {

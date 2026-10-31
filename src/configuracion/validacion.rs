@@ -93,6 +93,22 @@ pub(crate) fn validar(cfg: &ConfiguracionWodw) -> Resultado<()> {
     }
     validar_panico(&cfg.panico)?;
     validar_interfaz(&cfg.interfaz)?;
+    // Con 0, cada intento de los puentes automáticos acabaría antes de empezar.
+    exigir_positivo("tor.segundos_por_intento", cfg.tor.segundos_por_intento)?;
+    // Con 0, cualquier dirección onion sería gemela de todas las verificadas.
+    exigir_positivo(
+        "seguridad.gemela_caracteres_principio",
+        cfg.seguridad.gemela_caracteres_principio as u64,
+    )?;
+    exigir_positivo(
+        "seguridad.gemela_caracteres_final",
+        cfg.seguridad.gemela_caracteres_final as u64,
+    )?;
+    // Con 0, ningún bloque del Maestro se podría bloquear.
+    exigir_positivo(
+        "seguridad.tope_memoria_bloqueada_mib",
+        cfg.seguridad.tope_memoria_bloqueada_mib,
+    )?;
     exigir_positivo(
         "reproduccion.bufer_audio_ms",
         cfg.reproduccion.bufer_audio_ms,
@@ -136,6 +152,12 @@ fn validar_red(red: &ConfiguracionRedHttp) -> Resultado<()> {
         red.tiempo_espera_conexion_ms,
     )?;
     exigir_positivo("red.tiempo_espera_lectura_ms", red.tiempo_espera_lectura_ms)?;
+    if red.pausa_reintento_ms > red.tiempo_espera_conexion_ms {
+        return Err(invalido(
+            "red.pausa_reintento_ms",
+            "no puede superar tiempo_espera_conexion_ms",
+        ));
+    }
     if red.jitter_min_ms > red.jitter_max_ms {
         return Err(invalido(
             "red.jitter_min_ms",

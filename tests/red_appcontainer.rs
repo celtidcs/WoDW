@@ -1,4 +1,4 @@
-//! CA-C6: en Windows, un proceso lanzado como sub-Worker (AppContainer sin
+//! En Windows, un proceso lanzado como sub-Worker (AppContainer sin
 //! capacidades) no puede abrir conexiones de red.
 //!
 //! El propio binario de esta prueba hace de hijo: con la variable

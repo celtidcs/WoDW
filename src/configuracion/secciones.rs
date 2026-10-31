@@ -31,6 +31,14 @@ pub struct ConfiguracionRedHttp {
     pub tiempo_espera_conexion_ms: u64,
     /// Plazo máximo de inactividad entre dos lecturas del flujo.
     pub tiempo_espera_lectura_ms: u64,
+    /// Tiempo tras el arranque de Tor durante el que una conexión a un `.onion` que falla
+    /// por falta de circuito se reintenta una vez (D-12: con obfs4, Arti se declara
+    /// listo antes de poder abrir esos circuitos). 60 s: a los 60 s de arrancar, las
+    /// peticiones medidas ya salían bien. `0` desactiva el reintento.
+    pub ventana_reintento_tras_arranque_ms: u64,
+    /// Espera antes de ese único reintento. 10 s: deja pasar parte del periodo malo sin
+    /// alargar mucho la carga; la duración exacta de ese periodo no está medida.
+    pub pausa_reintento_ms: u64,
     /// Retardo aleatorio mínimo previo a cada petición (dificulta correlación temporal).
     pub jitter_min_ms: u64,
     /// Retardo aleatorio máximo previo a cada petición.
@@ -54,12 +62,15 @@ impl Default for ConfiguracionRedHttp {
             limite_linea_chunk_bytes: KIB,
             tiempo_espera_conexion_ms: 120_000,
             tiempo_espera_lectura_ms: 60_000,
+            ventana_reintento_tras_arranque_ms: 60_000,
+            pausa_reintento_ms: 10_000,
             jitter_min_ms: 20,
             jitter_max_ms: 120,
             max_redirecciones: 5,
-            user_agent: "Mozilla/5.0 (Windows NT 10.0; rv:128.0) Gecko/20100101 Firefox/128.0"
-                .to_string(),
-            accept_language: "en-US,en;q=0.5".to_string(),
+            user_agent:
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:153.0) Gecko/20100101 Firefox/153.0"
+                    .to_string(),
+            accept_language: "en-US,en;q=0.9".to_string(),
             solo_onion: false,
         }
     }
@@ -91,20 +102,74 @@ pub struct TransporteEnchufable {
     pub argumentos: Vec<String>,
 }
 
+/// Puentes que WoDW trae de serie (líneas oficiales de Tor Project en
+/// `recursos/puentes/integrados.toml`, con `lyrebird` en `transportes/`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PuentesIntegrados {
+    /// Sin puentes integrados: conexión directa a Tor (o los puentes propios).
+    #[default]
+    Ninguno,
+    /// Puentes obfs4: el tráfico parece aleatorio.
+    Obfs4,
+    /// Snowflake: el tráfico parece una videollamada (WebRTC).
+    Snowflake,
+}
+
 /// Parámetros del cliente Tor embebido.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ConfiguracionTor {
     /// Modo Vanguards.
     pub vanguardias: ModoVanguardias,
     /// Líneas de puente en el formato de Tor (`obfs4 IP:PUERTO HUELLA cert=… iat-mode=0`).
     pub puentes: Vec<String>,
-    /// Binarios de transportes enchufables necesarios para los puentes.
+    /// Binarios de transportes enchufables necesarios para los puentes. Una
+    /// ruta relativa se toma desde la carpeta del ejecutable.
     pub transportes: Vec<TransporteEnchufable>,
-    /// Directorio de estado de Arti; `None` usa el predeterminado de Arti.
+    /// Puentes que WoDW trae de serie; se suman a los de `puentes`.
+    pub puentes_integrados: PuentesIntegrados,
+    /// Directorio de estado de Arti. Una ruta relativa se toma desde la
+    /// carpeta del ejecutable; `None` usa la carpeta sin rastro o, sin ella,
+    /// `datos-tor/estado` junto al ejecutable (nunca la del usuario).
     pub ruta_estado: Option<PathBuf>,
-    /// Directorio de caché de Arti; `None` usa el predeterminado de Arti.
+    /// Directorio de caché de Arti. Una ruta relativa se toma desde la
+    /// carpeta del ejecutable; `None` usa la carpeta sin rastro o, sin ella,
+    /// `datos-tor/cache` junto al ejecutable (nunca la del usuario).
     pub ruta_cache: Option<PathBuf>,
+    /// Sin rutas propias, guardar estado y caché de Arti en una carpeta
+    /// junto al ejecutable que se borra al cerrar.
+    pub sin_rastro: bool,
+    /// Milisegundos que se espera al cerrar a que Tor suelte sus archivos
+    /// antes de borrar la carpeta sin rastro. La ventana ya está cerrada: una
+    /// espera larga no se nota, y a mitad de arranque Tor tarda unos 3 s.
+    pub ms_espera_cierre: u64,
+    /// Si el usuario no ha elegido puentes, probar directo, luego Snowflake y
+    /// luego obfs4 cuando la conexión no llega (ver
+    /// [`crate::maestro::red::plan_arranque`]).
+    pub puentes_automaticos: bool,
+    /// Segundos que se da a cada intento de los puentes automáticos antes de
+    /// pasar al siguiente.
+    pub segundos_por_intento: u64,
+}
+
+impl Default for ConfiguracionTor {
+    /// `sin_rastro` activo: nada de Tor queda en el disco al cerrar, como en
+    /// Tails. El precio es elegir guardias nuevas en cada sesión.
+    fn default() -> Self {
+        Self {
+            vanguardias: ModoVanguardias::default(),
+            puentes: Vec::new(),
+            transportes: Vec::new(),
+            puentes_integrados: PuentesIntegrados::default(),
+            ruta_estado: None,
+            ruta_cache: None,
+            sin_rastro: true,
+            ms_espera_cierre: 10_000,
+            puentes_automaticos: true,
+            segundos_por_intento: 60,
+        }
+    }
 }
 
 /// Hasta dónde se ha comprobado que una dirección es la auténtica del sitio.
@@ -317,7 +382,7 @@ pub struct ConfiguracionWorker {
     /// Duración aproximada de cada bloque de un medio (ms). Medio segundo
     /// equilibra la latencia al pulsar «Reproducir» y el número de mensajes.
     pub duracion_bloque_ms: u32,
-    /// Memoria máxima de un sub-Worker (CA-C3). Un archivo malicioso que
+    /// Memoria máxima de un sub-Worker. Un archivo malicioso que
     /// intente agotar la memoria mata solo al Worker. 2 GiB caben un medio de
     /// 256 MiB, los búferes de un vídeo 4K y la pila de su hilo con holgura.
     pub memoria_maxima_worker_bytes: u64,
@@ -423,7 +488,8 @@ pub struct ConfiguracionRegistro {
     /// Guardado inicial (se cambia desde la interfaz).
     pub guardado: GuardadoRegistro,
     /// Archivo del guardado automático y propuesta del manual; `None` usa
-    /// `wodw-registro.txt` junto al ejecutable.
+    /// `wodw-registro.txt` junto al ejecutable. Una ruta relativa se toma
+    /// desde la carpeta del ejecutable.
     pub ruta_automatica: Option<std::path::PathBuf>,
     /// Entradas que se conservan en memoria (las más antiguas se descartan):
     /// 5000 cubren una sesión larga con pocos cientos de kilobytes.
@@ -520,7 +586,8 @@ pub struct ConfiguracionCanarios {
     /// Desactivado por defecto: sembrar canarios escribe en disco, contrario al
     /// principio amnésico salvo que el directorio esté en RAM (Tails).
     pub habilitados: bool,
-    /// Directorio de siembra; `None` usa un subdirectorio del temporal del sistema.
+    /// Directorio de siembra; `None` usa `wodw-canarios` junto al ejecutable.
+    /// Una ruta relativa se toma desde la carpeta del ejecutable.
     pub directorio: Option<PathBuf>,
 }
 
@@ -586,6 +653,52 @@ impl Default for ConfiguracionAutomatizacion {
         Self {
             bloquear_hosts_hostiles: true,
             minutos_inactividad_purga: 30,
+        }
+    }
+}
+
+/// Defensas contra la suplantación de sitios.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ConfiguracionSeguridad {
+    /// Caracteres iniciales iguales a los de una dirección verificada a partir
+    /// de los cuales otra dirección onion se trata como gemela suya.
+    pub gemela_caracteres_principio: usize,
+    /// Caracteres finales iguales (sin contar la `d` fija de la versión 3) a
+    /// partir de los cuales otra dirección onion se trata como gemela.
+    pub gemela_caracteres_final: usize,
+    /// Bloquear la memoria de WoDW para que no acabe en el archivo de intercambio:
+    /// en Windows, `VirtualLock` por bloques; en Linux, `mlockall` si
+    /// `RLIMIT_MEMLOCK` alcanza.
+    pub bloquear_memoria: bool,
+    /// Tope, en MiB, al que el Maestro puede subir su conjunto de trabajo mínimo
+    /// para bloquear memoria en Windows. Pasado el tope, la memoria nueva se usa
+    /// sin bloquear y la sesión lo anota como incidente.
+    pub tope_memoria_bloqueada_mib: u64,
+    /// Si es `true`, protege la ventana principal frente a capturas de pantalla
+    /// y grabadores de escritorio (`SetWindowDisplayAffinity` en Windows).
+    pub anti_captura: bool,
+    /// Segundos tras los cuales se purga automáticamente el portapapeles si contiene
+    /// texto copiado desde WoDW (por defecto 15 segundos; 0 desactiva la purga).
+    pub segundos_portapapeles: u64,
+}
+
+impl Default for ConfiguracionSeguridad {
+    /// Con 4 caracteres base32, el azar solo hace coincidir un extremo una vez
+    /// de cada 32⁴ ≈ un millón de direcciones por cada verificada, mientras que
+    /// fabricar una imitación con ese principio cuesta segundos.
+    ///
+    /// Memoria bloqueada por defecto, como `sin_rastro`. Tope de 2 GiB: el Maestro
+    /// navegando con medios ronda unos cientos de MiB (la decodificación H.264 de
+    /// 720p llegó a 256 MiB en la sonda) y 2 GiB no compromete un equipo de 8 GiB.
+    fn default() -> Self {
+        Self {
+            gemela_caracteres_principio: 4,
+            gemela_caracteres_final: 4,
+            bloquear_memoria: true,
+            tope_memoria_bloqueada_mib: 2048,
+            anti_captura: true,
+            segundos_portapapeles: 15,
         }
     }
 }

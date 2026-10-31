@@ -18,31 +18,56 @@ limite_linea_chunk_bytes = 1024
 tiempo_espera_conexion_ms = 120000
 # Plazo máximo de silencio entre dos lecturas.
 tiempo_espera_lectura_ms = 60000
+# Con puentes obfs4, Tor puede declararse listo unos segundos antes de poder abrir circuitos
+# hacia servicios .onion. Durante este tiempo tras conectar, una conexión que falla por eso se
+# reintenta una sola vez, tras la pausa indicada. 0 desactiva el reintento.
+ventana_reintento_tras_arranque_ms = 60000
+pausa_reintento_ms = 10000
 # Retardo aleatorio previo a cada petición, contra la correlación temporal.
 jitter_min_ms = 20
 jitter_max_ms = 120
 # Redirecciones HTTP seguidas como máximo.
 max_redirecciones = 5
 # Cabeceras idénticas a Tor Browser (declara Windows en todas las plataformas).
-user_agent = "Mozilla/5.0 (Windows NT 10.0; rv:128.0) Gecko/20100101 Firefox/128.0"
-accept_language = "en-US,en;q=0.5"
+user_agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:153.0) Gecko/20100101 Firefox/153.0"
+accept_language = "en-US,en;q=0.9"
 # true = solo se permiten destinos .onion.
 solo_onion = false
 
 [tor]
 # Defensa contra el descubrimiento de guardias: "lite", "full" o "disabled".
 vanguardias = "lite"
-# Puentes para ocultar al proveedor de internet que se usa Tor. Se obtienen en
+# Puentes que WoDW trae de serie para ocultar a tu proveedor de internet que usas Tor:
+# "ninguno" (conexión directa), "obfs4" (el tráfico parece aleatorio) o "snowflake" (parece una
+# videollamada; suele funcionar donde Tor está bloqueado). Usan el programa lyrebird de la carpeta
+# transportes/ que viene junto a WoDW y las líneas de puente oficiales de Tor Project.
+puentes_integrados = "ninguno"
+# Puentes propios, que se suman a los integrados. Se obtienen en
 # https://bridges.torproject.org. Ejemplo:
 # puentes = ["obfs4 192.0.2.1:443 HUELLA cert=… iat-mode=0"]
 puentes = []
-# Binarios de transporte necesarios para los puentes (lyrebird, snowflake-client…):
+# Puentes automáticos: si no has elegido puentes (ni integrados ni propios), WoDW conecta directo y,
+# si en segundos_por_intento no lo consigue, prueba solo con Snowflake y después con obfs4, sin
+# reiniciar. La barra de estado dice qué está probando. Con false, siempre directo.
+puentes_automaticos = true
+# Segundos que se da a cada intento de los puentes automáticos (mayor que 0).
+segundos_por_intento = 60
+# Programas de transporte para los puentes propios (con puentes_integrados no hace falta). Una
+# ruta relativa se toma desde la carpeta de WoDW:
 # [[tor.transportes]]
 # protocolos = ["obfs4"]
-# ruta = "/usr/bin/lyrebird"
+# ruta = "transportes/lyrebird.exe"
 # argumentos = []
 transportes = []
-# Directorios de Arti; si se omiten se usan los predeterminados de Arti.
+# Sin rastro: si no indicas directorios propios, el estado y la caché de Tor van a una carpeta
+# junto al ejecutable que se borra al cerrar (o en el siguiente arranque, si WoDW se cerró de
+# golpe), y no queda en el disco nada que delate que usaste Tor. El precio es elegir guardias nuevas
+# en cada sesión. Con false se conservan en la carpeta datos-tor/ junto al ejecutable.
+sin_rastro = true
+# Al cerrar, milisegundos que se espera a que Tor suelte sus archivos antes de borrar esa carpeta.
+ms_espera_cierre = 10000
+# Directorios de Arti; si se indican, se usan y se conservan aunque sin_rastro sea true. Una ruta
+# relativa se toma desde la carpeta del ejecutable.
 # ruta_estado = "datos/arti/estado"
 # ruta_cache = "datos/arti/cache"
 
@@ -172,6 +197,7 @@ abortar_proceso = true
 [canarios]
 # Escriben señuelos en disco: desactivados salvo que el directorio esté en RAM.
 habilitados = false
+# Sin directorio, wodw-canarios/ junto al ejecutable; una ruta relativa se toma desde esa carpeta.
 # directorio = "/tmp/wodw-canarios"
 
 [interfaz]
@@ -191,3 +217,24 @@ longitud_titulo_pestana = 20
 bloquear_hosts_hostiles = true
 # Purgar pestañas e historial tras estos minutos sin actividad (0 = nunca).
 minutos_inactividad_purga = 30
+
+[seguridad]
+# Una dirección .onion que empieza o termina igual que una verificada (buscadores y accesos con
+# fiabilidad «verificado») sin ser ella no se abre: se avisa y se ofrece la auténtica. Estos son
+# los caracteres iguales que bastan; el final se cuenta sin la «d» con la que acaban todas.
+gemela_caracteres_principio = 4
+gemela_caracteres_final = 4
+# Bloquear la memoria de WoDW para que nada de lo que muestra acabe en el archivo de intercambio
+# del disco. En Windows se sube el mínimo de memoria residente del programa según haga falta,
+# hasta el tope (MiB); pasado el tope, la memoria nueva se usa sin bloquear y se anota como
+# incidente. En Linux solo se bloquea si el límite de memoria bloqueable del sistema
+# (`ulimit -l`) es ilimitado; si no, se avisa y se explica cómo subirlo. La hibernación guarda
+# la memoria en el disco aunque esté bloqueada: desactívala si te preocupa.
+bloquear_memoria = true
+tope_memoria_bloqueada_mib = 2048
+
+# Protección contra capturas y grabadores de pantalla (SetWindowDisplayAffinity en Windows).
+anti_captura = true
+
+# Purga automática del portapapeles tras N segundos si no ha cambiado (0 desactiva).
+segundos_portapapeles = 15

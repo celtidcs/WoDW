@@ -1,5 +1,5 @@
 //! Barreras de los defectos hallados al verificar la
-//! interfaz (CA-D1–D5, CA-D7). Sin red.
+//! interfaz. Sin red.
 
 use wodw::configuracion::{ConfiguracionWodw, ConfiguracionWorker, ContenidoRegistro};
 use wodw::ipc::mensajes::{OrdenWorker, RespuestaWorker};
@@ -7,7 +7,7 @@ use wodw::maestro::red::cliente::mensaje_conexion_fallida;
 use wodw::ui::textos;
 use wodw::ui::VentanaPrincipal;
 
-/// CA-D1: las entidades con nombre habituales se traducen.
+/// Las entidades con nombre habituales se traducen.
 #[test]
 fn entidades_html_con_nombre() {
     let r = wodw::worker::procesar_orden(
@@ -30,7 +30,7 @@ fn entidades_html_con_nombre() {
     assert_eq!(texto_limpio, "a–b … «x» © € áñÚ é é &noexiste;");
 }
 
-/// CA-D2: la viñeta del pánico no tiene espacios repetidos.
+/// La viñeta del pánico no tiene espacios repetidos.
 #[test]
 fn vineta_del_panico_bien_formada() {
     let texto = textos::ayuda_panico(3);
@@ -38,7 +38,7 @@ fn vineta_del_panico_bien_formada() {
     assert!(texto.lines().count() == 2, "{texto:?}");
 }
 
-/// CA-D3/D5: la confirmación tiene su propio aviso y hay nota sobre borrar.
+/// La confirmación tiene su propio aviso y hay nota sobre borrar.
 #[test]
 fn confirmacion_y_nota_del_registro() {
     for completo in [true, false] {
@@ -55,7 +55,7 @@ fn confirmacion_y_nota_del_registro() {
 /// Ancho visible mínimo del campo de dirección al ancho mínimo de ventana.
 const ANCHO_MINIMO_CAMPO: f32 = 150.0;
 
-/// CA-D4: al ancho mínimo de la ventana, la barra no se solapa ni se sale y el
+/// Al ancho mínimo de la ventana, la barra no se solapa ni se sale y el
 /// campo de dirección conserva un ancho útil (medido por su texto de ayuda).
 #[test]
 fn barra_usable_al_ancho_minimo() {
@@ -103,7 +103,7 @@ fn barra_usable_al_ancho_minimo() {
     }
 }
 
-/// CA-D7: los errores conocidos de Arti se explican en español.
+/// Los errores conocidos de Arti se explican en español.
 #[test]
 fn errores_de_arti_en_espanol() {
     let m = mensaje_conexion_fallida(

@@ -12,12 +12,14 @@
 mod anotaciones;
 mod dibujo;
 
-use crate::configuracion::ConfiguracionWodw;
+use crate::configuracion::{rutas, ConfiguracionWodw};
 use crate::maestro::medios::ManejadorReproduccion;
 use crate::maestro::navegacion::ContenidoPagina;
 use crate::maestro::sesion::{ConexionSesion, EventoSesion, OrdenSesion};
 use crate::maestro::versiones::VersionNueva;
 use crate::registro::{CategoriaRegistro, RegistroSesion};
+use crate::seguridad::gemelas::{buscar_gemela, verificadas_de, DireccionVerificada};
+use crate::seguridad::{AccesoPortapapeles, ControlPortapapelesEfimero, PortapapelesSistema};
 use crate::ui::contenido::CacheImagen;
 use crate::ui::estado::EstadoContenido;
 use crate::ui::estado::{EstadoNavegador, ParametrosEstado, SolicitudNavegacion};
@@ -35,6 +37,7 @@ pub type AccionSalida = Box<dyn Fn()>;
 pub struct VentanaPrincipal {
     estado: EstadoNavegador,
     catalogo: CatalogoMotores,
+    verificadas: Vec<DireccionVerificada>,
     sesion: Option<ConexionSesion>,
     cfg: ConfiguracionWodw,
     mensaje_estado: String,
@@ -48,19 +51,17 @@ pub struct VentanaPrincipal {
     /// Eventos del IDS ya pasados al registro.
     eventos_ids_registrados: u64,
     accion_salida: AccionSalida,
+    portapapeles: ControlPortapapelesEfimero,
+    acceso_portapapeles: Box<dyn AccesoPortapapeles + Send + Sync>,
 }
 
-/// Nombre del archivo de registro por defecto, junto al ejecutable.
-const ARCHIVO_REGISTRO: &str = "wodw-registro.txt";
-
-/// Ruta de guardado del registro: la configurada o junto al ejecutable.
+/// Ruta de guardado del registro: la configurada o junto al ejecutable. Si no
+/// se conoce la carpeta del ejecutable, vacía: guardar fallará con un error
+/// visible en vez de escribir en el directorio actual.
 fn ruta_registro(cfg: &ConfiguracionWodw) -> std::path::PathBuf {
-    cfg.registro.ruta_automatica.clone().unwrap_or_else(|| {
-        std::env::current_exe()
-            .ok()
-            .and_then(|e| e.parent().map(|d| d.join(ARCHIVO_REGISTRO)))
-            .unwrap_or_else(|| std::path::PathBuf::from(ARCHIVO_REGISTRO))
-    })
+    rutas::carpeta_del_programa()
+        .map(|carpeta| rutas::ruta_registro(&cfg.registro, &carpeta))
+        .unwrap_or_default()
 }
 
 impl VentanaPrincipal {
@@ -69,6 +70,16 @@ impl VentanaPrincipal {
         cfg: ConfiguracionWodw,
         sesion: Option<ConexionSesion>,
         accion_salida: AccionSalida,
+    ) -> Self {
+        Self::nueva_con_portapapeles(cfg, sesion, accion_salida, Box::new(PortapapelesSistema))
+    }
+
+    /// Crea la ventana permitiendo inyectar un acceso específico al portapapeles (útil para pruebas).
+    pub fn nueva_con_portapapeles(
+        cfg: ConfiguracionWodw,
+        sesion: Option<ConexionSesion>,
+        accion_salida: AccionSalida,
+        acceso_portapapeles: Box<dyn AccesoPortapapeles + Send + Sync>,
     ) -> Self {
         let minutos = cfg.automatizacion.minutos_inactividad_purga;
         let parametros = ParametrosEstado {
@@ -84,9 +95,11 @@ impl VentanaPrincipal {
         };
         let registro = RegistroSesion::nuevo(&cfg.registro);
         let panel_registro = PanelRegistro::nuevo(ruta_registro(&cfg).display().to_string());
+        let segundos_portapapeles = cfg.seguridad.segundos_portapapeles;
         Self {
             estado: EstadoNavegador::nuevo(parametros, Instant::now()),
             catalogo: CatalogoMotores::desde_configuracion(&cfg.motores),
+            verificadas: verificadas_de(&cfg),
             sesion,
             cfg,
             mensaje_estado,
@@ -99,6 +112,8 @@ impl VentanaPrincipal {
             panel_accesos: PanelAccesos::default(),
             eventos_ids_registrados: 0,
             accion_salida,
+            portapapeles: ControlPortapapelesEfimero::nuevo(segundos_portapapeles),
+            acceso_portapapeles,
         }
     }
 
@@ -112,13 +127,41 @@ impl VentanaPrincipal {
         &self.mensaje_estado
     }
 
-    /// Navega a lo escrito en la barra (URL o búsqueda).
+    /// Control del portapapeles efímero (solo lectura).
+    pub fn portapapeles(&self) -> &ControlPortapapelesEfimero {
+        &self.portapapeles
+    }
+
+    /// Navega a lo escrito en la barra (URL o búsqueda). Una dirección que
+    /// imita a una verificada no se carga: la pestaña muestra el aviso.
     pub fn ir_a(&mut self, entrada: &str) {
-        if let Some(direccion) = self.catalogo.resolver_entrada(entrada) {
-            let solicitud = self.estado.navegar(direccion);
-            self.enviar(solicitud);
-            self.vigilar_reproduccion();
+        let Some(direccion) = self.catalogo.resolver_entrada(entrada) else {
+            return;
+        };
+        if let Some(verificada) = buscar_gemela(&direccion, &self.verificadas, &self.cfg.seguridad)
+        {
+            let verificada = verificada.url_inicio().to_string();
+            self.estado.avisar_gemela(direccion, verificada);
+            return;
         }
+        self.cargar(direccion);
+    }
+
+    /// Abre la dirección gemela de la pestaña activa pese al aviso (lo que
+    /// hace el botón «Abrir igualmente»). Sin aviso en pantalla, no hace nada.
+    pub fn abrir_gemela_igualmente(&mut self) {
+        if let EstadoContenido::AvisoGemela { pedida, .. } =
+            self.estado.pestana_activa().contenido()
+        {
+            let pedida = pedida.clone();
+            self.cargar(pedida);
+        }
+    }
+
+    fn cargar(&mut self, direccion: String) {
+        let solicitud = self.estado.navegar(direccion);
+        self.enviar(solicitud);
+        self.vigilar_reproduccion();
     }
 
     fn enviar(&self, solicitud: SolicitudNavegacion) {
@@ -148,6 +191,8 @@ impl VentanaPrincipal {
         if let Some(sesion) = &self.sesion {
             sesion.ordenar(OrdenSesion::Purgar);
         }
+        self.portapapeles
+            .purga_inmediata(self.acceso_portapapeles.as_ref());
     }
 
     /// Aplica los eventos pendientes de la sesión.
@@ -166,7 +211,7 @@ impl VentanaPrincipal {
     pub fn atender_evento(&mut self, evento: EventoSesion) {
         match evento {
             EventoSesion::Tor(estado) => {
-                if !matches!(estado, crate::maestro::sesion::EstadoTor::Conectando(_)) {
+                if !matches!(estado, crate::maestro::sesion::EstadoTor::Conectando { .. }) {
                     self.registro
                         .anotar(CategoriaRegistro::Tor, textos::estado_tor(&estado));
                 }
@@ -280,6 +325,16 @@ impl VentanaPrincipal {
         self.panel_accesos.abierto = false;
         self.ir_a(&url);
         true
+    }
+
+    /// Anota el resultado de la configuración anti-captura en el registro de sesión si corresponde.
+    pub fn anotar_resultado_anti_captura(
+        &mut self,
+        resultado: crate::ui::anticaptura::ResultadoAntiCaptura,
+    ) {
+        if let Some(msg) = resultado.mensaje_para_registro() {
+            self.registro.anotar(CategoriaRegistro::Incidente, msg);
+        }
     }
 
     /// Registro de la sesión (solo lectura).

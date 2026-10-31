@@ -10,7 +10,12 @@ fn proceso_confinado_no_escribe_disco_ni_lanza_procesos() {
         .expect("el confinamiento debe aplicarse");
 
     let escritura = std::fs::write(&ruta, b"escape");
-    let _ = std::fs::remove_file(&ruta);
+    // Solo se borra si la escritura llegó a hacerse: en Linux, la lista blanca de
+    // seccomp mata el proceso en `unlink`, y borrar siempre lo mataría aunque el
+    // confinamiento funcione.
+    if escritura.is_ok() {
+        let _ = std::fs::remove_file(&ruta);
+    }
     assert!(
         escritura.is_err(),
         "el proceso confinado pudo escribir en {}",

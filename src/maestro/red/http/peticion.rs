@@ -12,15 +12,22 @@ const PUERTO_HTTP: u16 = 80;
 /// Puerto HTTPS por defecto: no se repite en la cabecera `Host`.
 const PUERTO_HTTPS: u16 = 443;
 
-/// Cabeceras fijas idénticas a una navegación de documento en Tor Browser.
-const CABECERAS_FIJAS: &str = "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/png,image/jpeg,*/*;q=0.8\r\n\
-Accept-Encoding: identity\r\n\
-Connection: close\r\n\
+/// `Accept` de una navegación de documento en Tor Browser 16.0.
+const CABECERA_ACCEPT: &str =
+    "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8\r\n";
+/// Cabeceras que siguen a `Accept-Language` en una navegación de Tor Browser
+/// 16.0, en su orden exacto (capturadas de la versión oficial; ver
+/// `tests/datos/LEEME.md`). `Connection: keep-alive` se anuncia igual que él,
+/// aunque WoDW cierra la conexión tras cada respuesta.
+const CABECERAS_TRAS_IDIOMA: &str = "Accept-Encoding: gzip, deflate, br, zstd\r\n\
+Sec-GPC: 1\r\n\
+Connection: keep-alive\r\n\
 Upgrade-Insecure-Requests: 1\r\n\
 Sec-Fetch-Dest: document\r\n\
 Sec-Fetch-Mode: navigate\r\n\
 Sec-Fetch-Site: none\r\n\
-Sec-Fetch-User: ?1\r\n";
+Sec-Fetch-User: ?1\r\n\
+Priority: u=0, i\r\n";
 
 /// Métodos HTTP soportados.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -144,7 +151,7 @@ impl PeticionHttp {
             format!("{}:{}", self.host, self.puerto)
         };
         let mut texto = format!(
-            "{} {} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: {}\r\nAccept-Language: {}\r\n{CABECERAS_FIJAS}",
+            "{} {} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: {}\r\n{CABECERA_ACCEPT}Accept-Language: {}\r\n{CABECERAS_TRAS_IDIOMA}",
             self.metodo.como_texto(),
             self.ruta,
             red.user_agent,
@@ -226,7 +233,7 @@ mod tests {
         .unwrap();
         assert!(texto.starts_with("GET /search?q=test HTTP/1.1\r\nHost: ahmia.onion\r\n"));
         assert!(texto.contains(&format!("User-Agent: {}\r\n", red.user_agent)));
-        assert!(texto.contains("Accept-Encoding: identity\r\n"));
+        assert!(texto.contains("Accept-Encoding: gzip, deflate, br, zstd\r\n"));
         assert!(!texto.contains("Referer:"));
         assert!(texto.ends_with("\r\n\r\n"));
     }

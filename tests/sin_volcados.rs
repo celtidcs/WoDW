@@ -1,4 +1,4 @@
-//! Barrera de CA-D6b: la salida inmediata (la del pánico) termina en menos de
+//! Barrera: la salida inmediata (la del pánico) termina en menos de
 //! un segundo y no deja volcado de memoria. El propio binario de esta prueba
 //! hace de hijo: con la variable [`VARIABLE`] ejecuta la salida pedida.
 

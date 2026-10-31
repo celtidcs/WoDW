@@ -24,6 +24,13 @@ pub enum EstadoContenido {
     Pagina(ContenidoPagina),
     /// Error mostrado al usuario.
     Error(String),
+    /// Dirección que imita a una verificada: no se ha cargado.
+    AvisoGemela {
+        /// Dirección pedida (la gemela).
+        pedida: String,
+        /// URL de inicio de la verificada a la que se parece.
+        verificada: String,
+    },
 }
 
 /// Pestaña de navegación.
@@ -249,6 +256,14 @@ impl EstadoNavegador {
             pestana.adelante.clear();
         }
         Self::cargar(pestana, direccion, &mut self.barra)
+    }
+
+    /// Lleva la pestaña activa a `pedida` sin cargarla y muestra el aviso de
+    /// que imita a `verificada`. No produce solicitud de navegación: la
+    /// gemela solo se abre si el usuario lo pide expresamente.
+    pub fn avisar_gemela(&mut self, pedida: String, verificada: String) {
+        let _sin_enviar = self.navegar(pedida.clone());
+        self.pestanas[self.activa].contenido = EstadoContenido::AvisoGemela { pedida, verificada };
     }
 
     /// Retrocede en el historial de la pestaña activa.

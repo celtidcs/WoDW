@@ -1,11 +1,11 @@
-//! Barreras del Worker en su propio ejecutable (CA-21-7 a CA-21-10): no carga
+//! Barreras del Worker en su propio ejecutable: no carga
 //! nada gráfico, funciona en cualquier escritorio, tiene Win32k cortado y el
 //! Maestro solo lanza el que tiene al lado.
 
 use std::path::{Path, PathBuf};
 use wodw::maestro::proceso_worker::{localizar_worker, ruta_worker_junto_a};
 
-/// CA-21-10: el Worker se busca solo en la carpeta del Maestro.
+/// El Worker se busca solo en la carpeta del Maestro.
 #[test]
 fn el_worker_se_busca_junto_al_maestro() {
     let maestro = Path::new("carpeta").join(format!("wodw{}", std::env::consts::EXE_SUFFIX));
@@ -77,7 +77,7 @@ mod windows {
         nombres
     }
 
-    /// CA-21-7: el Worker no importa ninguna biblioteca de interfaz.
+    /// El Worker no importa ninguna biblioteca de interfaz.
     #[test]
     fn el_worker_no_carga_nada_grafico() {
         // Calibración: la interfaz sí las importa.
@@ -159,7 +159,53 @@ mod windows {
         codigo
     }
 
-    /// CA-21-8: en un escritorio nuevo (sin los permisos que Windows da a las
+    /// Nombre de un objeto de interfaz (estación de ventanas o escritorio).
+    fn nombre_de_objeto(objeto: isize) -> String {
+        use windows_sys::Win32::System::StationsAndDesktops::{
+            GetUserObjectInformationW, UOI_NAME,
+        };
+        /// Holgura para cualquier nombre de estación o escritorio (MAX_PATH).
+        const CAPACIDAD_NOMBRE: usize = 260;
+        let mut nombre = [0u16; CAPACIDAD_NOMBRE];
+        let mut necesario = 0u32;
+        // SAFETY: descriptor válido del llamante; búfer del tamaño declarado en bytes.
+        let ok = unsafe {
+            GetUserObjectInformationW(
+                objeto,
+                UOI_NAME,
+                nombre.as_mut_ptr().cast(),
+                std::mem::size_of_val(&nombre) as u32,
+                &mut necesario,
+            )
+        };
+        assert_ne!(ok, 0, "no se pudo leer el nombre del objeto");
+        let fin = nombre.iter().position(|&c| c == 0).unwrap_or(nombre.len());
+        String::from_utf16_lossy(&nombre[..fin])
+    }
+
+    /// Estación de ventanas de este proceso y escritorio de este hilo. Por SSH
+    /// no son `WinSta0\Default`: OpenSSH corre en la sesión 0, con su propia
+    /// estación de servicio, y un hijo lanzado en `WinSta0` muere al arrancar.
+    fn estacion_y_escritorio_actuales() -> (String, String) {
+        use windows_sys::Win32::System::StationsAndDesktops::{
+            GetProcessWindowStation, GetThreadDesktop,
+        };
+        use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+        // SAFETY: sin parámetros; los descriptores devueltos no se cierran.
+        let (estacion, escritorio) = unsafe {
+            (
+                GetProcessWindowStation(),
+                GetThreadDesktop(GetCurrentThreadId()),
+            )
+        };
+        assert!(
+            estacion != 0 && escritorio != 0,
+            "sin estación o escritorio"
+        );
+        (nombre_de_objeto(estacion), nombre_de_objeto(escritorio))
+    }
+
+    /// En un escritorio nuevo (sin los permisos que Windows da a las
     /// aplicaciones aisladas en el escritorio normal), el Worker funciona. Es la
     /// situación en la que la 0.2.0 moría con 0xc0000142.
     #[test]
@@ -182,15 +228,17 @@ mod windows {
         };
         assert_ne!(escritorio, 0, "no se pudo crear el escritorio de prueba");
         let prueba = "windows::trabajo_real_del_worker_en_este_escritorio";
-        let normal = ejecutar_prueba_en("WinSta0\\Default", prueba);
-        let nuevo = ejecutar_prueba_en(&format!("WinSta0\\{nombre}"), prueba);
+        // CreateDesktopW crea el escritorio en la estación de este proceso.
+        let (estacion, actual) = estacion_y_escritorio_actuales();
+        let normal = ejecutar_prueba_en(&format!("{estacion}\\{actual}"), prueba);
+        let nuevo = ejecutar_prueba_en(&format!("{estacion}\\{nombre}"), prueba);
         // SAFETY: escritorio creado arriba.
         unsafe { CloseDesktop(escritorio) };
         assert_eq!(normal, 0, "control: en el escritorio normal debe funcionar");
         assert_eq!(nuevo, 0, "en un escritorio nuevo el Worker falla");
     }
 
-    /// CA-21-9: el Worker se encierra con Win32k cortado.
+    /// El Worker se encierra con Win32k cortado.
     #[test]
     fn el_worker_tiene_win32k_cortado() {
         use windows_sys::Win32::System::Threading::{

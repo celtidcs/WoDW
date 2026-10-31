@@ -1,4 +1,4 @@
-//! Cadena fija del audio (CA-A2): todo audio sale a 48 kHz, estéreo y 16 bits,
+//! Cadena fija del audio: todo audio sale a 48 kHz, estéreo y 16 bits,
 //! sin ultrasonidos y sin picos por encima del máximo configurado.
 //!
 //! Pasos, con estado entre bloques para que no haya cortes:

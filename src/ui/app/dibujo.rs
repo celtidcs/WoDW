@@ -6,7 +6,7 @@ use crate::ids::motor::ResumenTelemetria;
 use crate::maestro::navegacion::ContenidoPagina;
 use crate::maestro::sesion::OrdenSesion;
 use crate::ui::antifingerprint::{calcular_letterboxing, COLOR_FONDO_LETTERBOXING};
-use crate::ui::contenido::mostrar_pestana;
+use crate::ui::contenido::{mostrar_pestana, AccionContenido};
 use crate::ui::estado::EstadoContenido;
 use crate::ui::reproductor::AccionReproductor;
 use crate::ui::telemetria::{indicador_cabecera, panel_telemetria};
@@ -117,7 +117,9 @@ impl VentanaPrincipal {
             let ir = ui.button(textos::BOTON_IR).clicked();
             let campo = ui.add_sized(
                 [ui.available_width(), ui.spacing().interact_size.y],
-                egui::TextEdit::singleline(self.estado.barra_mut()).hint_text(textos::PISTA_BARRA),
+                egui::TextEdit::singleline(self.estado.barra_mut())
+                    .hint_text(textos::PISTA_BARRA)
+                    .id(egui::Id::new("barra_direcciones")),
             );
             let enter = campo.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             if enter || ir {
@@ -180,8 +182,10 @@ impl VentanaPrincipal {
                 accion = self.controles_reproduccion(ui);
             });
         });
-        if let Some(url) = pulsado {
-            self.ir_a(&url);
+        match pulsado {
+            Some(AccionContenido::Abrir(url)) => self.ir_a(&url),
+            Some(AccionContenido::AbrirGemela) => self.abrir_gemela_igualmente(),
+            None => {}
         }
         match accion {
             Some(AccionReproductor::Reproducir) => self.reproducir(),
@@ -227,6 +231,8 @@ impl VentanaPrincipal {
         self.reproductor.avanzar(&ctx, Instant::now());
         let resumen = self.resumen_ids();
         self.anotar_eventos_ids(&resumen);
+        self.anotar_bloqueo_memoria();
+        self.anotar_hibernacion();
         self.panel_registro.mostrar(&ctx, &mut self.registro);
         if let Some(url) = self.panel_accesos.mostrar(&ctx, &self.cfg.accesos.lista) {
             self.ir_a(&url);
@@ -243,6 +249,23 @@ impl VentanaPrincipal {
                 .show(ui, |ui| self.panel_derecho(ui, &resumen));
         }
         egui::CentralPanel::default().show(ui, |ui| self.panel_central(ui));
+
+        // Inspección y purga efímera del portapapeles al final del fotograma,
+        // tras la ejecución de todos los widgets (captura comandos CopyText emitidos en este fotograma).
+        let ahora_fin = Instant::now();
+        ctx.output(|o| {
+            for cmd in &o.commands {
+                if let egui::OutputCommand::CopyText(texto) = cmd {
+                    self.portapapeles.registrar_copia(texto, ahora_fin);
+                }
+            }
+        });
+        self.portapapeles
+            .revisar_y_purgar(ahora_fin, self.acceso_portapapeles.as_ref());
+        if self.portapapeles.esta_pendiente() {
+            ctx.request_repaint_after(Duration::from_secs(1));
+        }
+
         ctx.request_repaint_after(INTERVALO_REVISION);
     }
 

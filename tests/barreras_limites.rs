@@ -1,4 +1,4 @@
-//! Barreras de CA-G2: límites separados por dirección y por tipo de contenido.
+//! Barreras: límites separados por dirección y por tipo de contenido.
 //!
 //! - Un medio puede pesar más que una página (límite de cuerpo propio para
 //!   audio y vídeo), sin subir el de las páginas.
@@ -110,7 +110,7 @@ fn limites_incoherentes_se_rechazan_al_arrancar() {
     );
 }
 
-/// AUD-8: lo que tiene que caber en una respuesta es un fotograma de la
+/// Lo que tiene que caber en una respuesta es un fotograma de la
 /// resolución configurada, no un 4K fijo.
 #[test]
 fn el_limite_de_respuesta_sigue_a_la_resolucion_configurada() {

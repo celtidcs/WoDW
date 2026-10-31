@@ -6,6 +6,7 @@
 //! comprobados antes de reservar memoria.
 
 mod cuerpo;
+pub mod descompresion;
 mod lector;
 mod peticion;
 mod respuesta;
@@ -78,7 +79,10 @@ where
         linea_chunk: red.limite_linea_chunk_bytes,
         cabeceras: red.limite_cabeceras_bytes,
     };
+    // La codificación se comprueba antes de leer el cuerpo (falla pronto).
+    let codificacion = descompresion::codificacion(&cabecera)?;
     let cuerpo = leer_cuerpo(&mut lector, peticion.metodo(), &cabecera, limites).await?;
+    let cuerpo = descompresion::descomprimir(cuerpo, codificacion, limites.cuerpo)?;
     Ok(cabecera.con_cuerpo(cuerpo))
 }
 

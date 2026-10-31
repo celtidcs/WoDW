@@ -1,4 +1,4 @@
-//! Barrera de CA-21-5: en Windows, `wodw.exe` es un programa de ventana y no
+//! Barrera: en Windows, `wodw.exe` es un programa de ventana y no
 //! abre una consola junto a la interfaz. Se lee el campo `Subsystem` de la
 //! cabecera PE del binario que compila Cargo para las pruebas. Además, el error
 //! de arranque (que ya no sale por una consola) se explica al usuario.

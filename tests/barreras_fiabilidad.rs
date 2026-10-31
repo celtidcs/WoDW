@@ -1,5 +1,5 @@
-//! Barreras de la fiabilidad de buscadores y accesos directos (CA-21-2 a
-//! CA-21-4): configuración, lista por defecto, textos e interfaz. Sin red.
+//! Barreras de la fiabilidad de buscadores y accesos directos:
+//! configuración, lista por defecto, textos e interfaz. Sin red.
 
 use wodw::configuracion::{ConfiguracionWodw, Fiabilidad, MOTIVO_SIN_COMPROBAR};
 use wodw::ui::textos;

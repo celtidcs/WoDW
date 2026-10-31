@@ -1,4 +1,4 @@
-//! Barreras de CA-RS1–RS5: registro de la sesión con contenido (Seguridad o
+//! Barreras: registro de la sesión con contenido (Seguridad o
 //! Completo) y guardado (Manual o Automático) elegibles, explicados y con
 //! confirmación al pasar a lo más revelador. Sin red.
 
@@ -19,7 +19,7 @@ fn registro(contenido: ContenidoRegistro, guardado: GuardadoRegistro) -> Registr
     })
 }
 
-/// CA-RS3: Seguridad no guarda navegación; Completo sí.
+/// Seguridad no guarda navegación; Completo sí.
 #[test]
 fn seguridad_no_guarda_las_paginas_visitadas() {
     for (contenido, esperadas) in [
@@ -38,7 +38,7 @@ fn seguridad_no_guarda_las_paginas_visitadas() {
     }
 }
 
-/// CA-RS2: pasar a lo más revelador pide confirmación; volver a lo discreto no,
+/// Pasar a lo más revelador pide confirmación; volver a lo discreto no,
 /// y al volver a Seguridad se borra lo que ya no corresponde.
 #[test]
 fn lo_mas_revelador_pide_confirmacion() {
@@ -75,7 +75,7 @@ fn lo_mas_revelador_pide_confirmacion() {
     );
 }
 
-/// CA-RS2: cada opción tiene su explicación de utilidad y consecuencias.
+/// Cada opción tiene su explicación de utilidad y consecuencias.
 #[test]
 fn cada_opcion_se_explica() {
     let completo = explicacion_contenido_registro(ContenidoRegistro::Completo);
@@ -120,7 +120,7 @@ fn incidente(v: &mut VentanaPrincipal) {
     });
 }
 
-/// CA-RS4: Manual no escribe al cerrar; Automático sí.
+/// Manual no escribe al cerrar; Automático sí.
 #[test]
 fn solo_el_automatico_escribe_al_cerrar() {
     for (guardado, escribe) in [
@@ -141,7 +141,7 @@ fn solo_el_automatico_escribe_al_cerrar() {
     }
 }
 
-/// CA-RS4: el pánico borra el registro y no escribe nada, ni en Automático.
+/// El pánico borra el registro y no escribe nada, ni en Automático.
 #[test]
 fn el_panico_borra_y_no_guarda() {
     let dir = temporal("panico");
@@ -155,7 +155,7 @@ fn el_panico_borra_y_no_guarda() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// CA-RS3 en la ventana: en Seguridad no queda la dirección de una página
+/// En la ventana: en Seguridad no queda la dirección de una página
 /// abierta con normalidad; el incidente sí queda.
 #[test]
 fn la_ventana_registra_segun_el_contenido_elegido() {

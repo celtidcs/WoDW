@@ -11,3 +11,7 @@
 *.png binary
 *.ico binary
 *.exe binary
+
+# Datos de prueba byte a byte: la captura de Tor Browser lleva CRLF y su huella está en
+# tests/datos/LEEME.md; normalizarla pone en rojo las barreras de cabeceras en Linux.
+tests/datos/*.bin -text

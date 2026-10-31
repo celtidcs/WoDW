@@ -7,6 +7,7 @@
 //! sorprendente.
 
 mod onion;
+pub mod rutas;
 pub mod secciones;
 mod validacion;
 
@@ -15,8 +16,9 @@ pub use secciones::{
     AccesoDirecto, ConfiguracionAccesos, ConfiguracionActualizaciones, ConfiguracionAutomatizacion,
     ConfiguracionCanarios, ConfiguracionIds, ConfiguracionInterfaz, ConfiguracionMotores,
     ConfiguracionPanico, ConfiguracionRedHttp, ConfiguracionRegistro, ConfiguracionReproduccion,
-    ConfiguracionTor, ConfiguracionWorker, ContenidoRegistro, Fiabilidad, GuardadoRegistro,
-    ModoVanguardias, MotorConfigurado, TransporteEnchufable, MOTIVO_SIN_COMPROBAR,
+    ConfiguracionSeguridad, ConfiguracionTor, ConfiguracionWorker, ContenidoRegistro, Fiabilidad,
+    GuardadoRegistro, ModoVanguardias, MotorConfigurado, PuentesIntegrados, TransporteEnchufable,
+    MOTIVO_SIN_COMPROBAR,
 };
 
 use crate::error::{ErrorApp, Resultado};
@@ -56,6 +58,8 @@ pub struct ConfiguracionWodw {
     pub interfaz: ConfiguracionInterfaz,
     /// Respuestas automáticas.
     pub automatizacion: ConfiguracionAutomatizacion,
+    /// Defensas contra la suplantación de sitios.
+    pub seguridad: ConfiguracionSeguridad,
 }
 
 impl ConfiguracionWodw {
@@ -133,10 +137,8 @@ fn ruta_configuracion(argumentos: &[String]) -> Resultado<Option<PathBuf>> {
             })?;
         return Ok(Some(PathBuf::from(ruta)));
     }
-    let junto_al_ejecutable = std::env::current_exe()?
-        .parent()
-        .map(|dir| dir.join(NOMBRE_ARCHIVO_CONFIGURACION));
-    Ok(junto_al_ejecutable.filter(|ruta| ruta.is_file()))
+    let junto_al_ejecutable = rutas::carpeta_del_programa()?.join(NOMBRE_ARCHIVO_CONFIGURACION);
+    Ok(Some(junto_al_ejecutable).filter(|ruta| ruta.is_file()))
 }
 
 #[cfg(test)]

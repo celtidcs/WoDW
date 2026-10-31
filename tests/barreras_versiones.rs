@@ -1,4 +1,4 @@
-//! Barreras de CA-VN1: la respuesta de GitHub sobre la última versión se trata
+//! Barreras: la respuesta de GitHub sobre la última versión se trata
 //! como no confiable. Solo se acepta un número de versión limpio, el enlace se
 //! construye a partir de la configuración (nunca del que trae la respuesta) y
 //! solo se avisa si la versión es posterior a la instalada. Sin red.

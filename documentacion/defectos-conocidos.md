@@ -16,6 +16,12 @@ queda por confirmar y cuál sería el siguiente paso. Si encuentras algo que no 
 | D-8 | Buscador Torch | Media | **Corregido en 0.2.1** |
 | D-9 | Consola en Windows | Media | **Corregido en 0.2.1** |
 | D-10 | Proceso aislado en Windows | Alta | **Corregido en 0.2.1** |
+| D-11 | Vídeo H.264 con fotogramas B | Media | **Corregido en 0.3.0** |
+| D-12 | Primeras páginas con puentes obfs4 | Media | **Mitigado en 0.3.0** |
+| D-13 | Diferencias de conexión con Tor Browser | Baja | Decisión de diseño |
+| D-14 | Rastros fuera de la carpeta de WoDW | Baja | Fuera del alcance de una aplicación |
+| D-15 | Vídeo H.264 con POC de tipo 2 | Baja | Abierto (sin fallo observado) |
+| D-16 | Bibliotecas de ventana en Linux | Baja | Documentado; mensaje claro en la siguiente versión |
 
 ## D-1 — El Worker conserva acceso a la red en Windows
 
@@ -60,9 +66,14 @@ queda por confirmar y cuál sería el siguiente paso. Si encuentras algo que no 
 ## D-4 — Avisos de seguridad en dependencias de Arti
 
 1. **Qué pasa**: `cargo audit` señala RUSTSEC-2023-0071 en la biblioteca `rsa`, que llega a través
-   de `arti-client`, y avisa de tres bibliotecas indirectas sin mantenimiento.
+   de `arti-client`, y avisa de varias bibliotecas indirectas sin mantenimiento (por Arti y por la
+   accesibilidad de la interfaz en Linux). Desde la 0.3.0 señala además RUSTSEC-2026-0387 en
+   `crypto-bigint` 0.5.5.
 2. **Comprobado**: no hay una versión corregida de `rsa`; la excepción está justificada en
-   `.cargo/audit.toml`.
+   `.cargo/audit.toml`. `crypto-bigint` 0.5.5 figura en `Cargo.lock` solo como dependencia opcional
+   de una biblioteca de Arti, y esa opción no está activada: `cargo tree -i crypto-bigint
+   --all-features --target all -e all` no la encuentra, así que no llega a los ejecutables. Por eso
+   no tiene excepción: el aviso se ve, pero no afecta a WoDW.
 3. **Siguiente paso**: actualizar en cuanto Arti cambie esas dependencias.
 
 ## D-5 — Tor se quedaba parado en el 15 % en Windows
@@ -136,3 +147,94 @@ Desde la 0.2.1, el proceso aislado es un ejecutable propio, `wodw-worker`, sin n
 funciona en cualquier escritorio, no tiene acceso al del usuario y está cortado del núcleo gráfico
 de Windows. Por eso WoDW son ahora dos ejecutables que tienen que ir juntos en la misma carpeta.
 
+## D-11 — Los vídeos H.264 con fotogramas B se veían con fallos (0.2.0 y 0.2.1)
+
+> **Corregido en la 0.3.0**: WoDW decodifica H.264 con una copia corregida de `rusty_h264`, en Rust
+> y sin `unsafe` (`parches/rusty_h264-*`), en lugar de OpenH264. Lo que sigue describe el problema
+> original.
+
+1. **Qué pasaba**: OpenH264 devolvía imágenes con zonas erróneas en los vídeos con fotogramas B, que
+   son la mayoría de los de la web. Los errores se arrastraban de un fotograma al siguiente y
+   desaparecían en cada fotograma clave.
+2. **Comprobado**: codificando con `ffmpeg -c:v libx264 -bf 3` y comparando fotograma a fotograma
+   con FFmpeg, en un 720p real coincidían 16 de 120 fotogramas. Sin fotogramas B salía idéntico. Con
+   el decodificador nuevo, esos vídeos salen idénticos a FFmpeg en todos los fotogramas.
+3. **No era un fallo de seguridad**: la imagen salía mal, pero el decodificador seguía dentro del
+   proceso aislado y no se caía con archivos dañados.
+
+## D-12 — Con puentes obfs4, las primeras páginas podían fallar nada más conectar
+
+> **Mitigado en la 0.3.0** con un reintento automático. La causa dentro de Arti sigue sin comprobar.
+
+1. **Qué pasa**: con `puentes_integrados = "obfs4"` y los datos de Tor ya guardados, Tor se declara
+   listo al instante, pero durante unos segundos no consigue abrir circuitos hacia servicios onion:
+   las primeras páginas fallan con «Failed to obtain hidden service circuit».
+2. **Comprobado**: los mismos puentes funcionan con el Tor oficial en C, así que no es la red. Con
+   Snowflake no se ha visto el fallo.
+3. **Mitigación**: durante `[red] ventana_reintento_tras_arranque_ms` (60 s) tras el arranque, ese
+   error se reintenta una sola vez tras `pausa_reintento_ms` (10 s). Un tiempo agotado no se
+   reintenta.
+4. **Sin comprobar**: la causa exacta dentro de Arti y cuánto dura exactamente el periodo malo.
+
+## D-13 — Diferencias de conexión con Tor Browser que quedan
+
+> **Decisión de diseño**: WoDW no pretende ser idéntico a Tor Browser, sino otra herramienta, más
+> segura. Estas diferencias no se corrigen; se documentan para que sepas que un sitio podría deducir
+> que usas WoDW.
+
+1. **Qué pasa**: desde la 0.3.0, las cabeceras de una navegación son idénticas a las de Tor Browser
+   16.0, pero WoDW no pide los recursos de la página (hojas de estilo, imágenes, `favicon.ico`),
+   que Tor Browser sí pide al abrirla. En `https` usa la biblioteca de cifrado del sistema y
+   HTTP/1.1, no la de Firefox y HTTP/2.
+2. **Comprobado**: contra una captura real de Tor Browser 16.0 (`tests/datos/LEEME.md`).
+3. **Sin comprobar**: si el nivel «Muy seguro» de Tor Browser o su versión de Linux envían
+   exactamente las mismas cabeceras.
+4. **Por qué no se corrige**: pedir los recursos de la página o imitar el cifrado de Firefox
+   añadiría superficie de ataque.
+
+## D-14 — Lo que queda fuera de la carpeta de WoDW y no depende de WoDW
+
+Desde la 0.3.0, WoDW es portable de fábrica: los datos de Tor, el registro y los canarios van junto
+al ejecutable. Se ha medido en Linux y en Windows, arrancando WoDW y listando todo lo que se crea
+fuera de su carpeta durante la ejecución y después de matar el proceso. Quedan tres cosas que una
+aplicación no puede llevar a su carpeta:
+
+1. **Perfil del AppContainer (solo Windows).** El proceso que abre las páginas se ejecuta en un
+   AppContainer, la caja de arena del sistema. Para crearlo, Windows registra el perfil
+   `WoDW.Worker` en
+   `HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppContainer` y
+   crea su carpeta en `%LOCALAPPDATA%\Packages`. WoDW lo borra al cerrar con normalidad. Si se
+   cierra de golpe, el perfil se queda hasta el siguiente cierre normal. Quitar la caja de arena
+   para evitarlo restaría seguridad.
+2. **Huellas del sistema operativo.** Windows anota que se ha ejecutado un programa (Prefetch,
+   UserAssist, Amcache) y guarda una clave de la gestión de ventanas del Explorador; en Linux, la
+   terminal guarda su historial. Pasa con cualquier programa.
+3. **Cachés de sombreadores del controlador gráfico (solo Windows).** Al dibujar la ventana, el
+   controlador de NVIDIA guarda sombreadores compilados en `%LOCALAPPDATA%\NVIDIA\GLCache` (y en
+   `AppData\LocalLow\NVIDIA\PerDriverVersion\DXCache`), y Direct3D en `%LOCALAPPDATA%\D3DSCache`.
+   En Linux, WoDW las desactiva. En Windows, ni NVIDIA ni Microsoft documentan cómo hacerlo desde un
+   programa. Contienen sombreadores, no páginas ni direcciones, pero delatan que se ha ejecutado una
+   aplicación OpenGL. No se ha comprobado con controladores de AMD o Intel.
+
+En Windows, la carpeta sin rastro hereda los permisos de la carpeta de WoDW: si otros usuarios del
+equipo pueden leer esa carpeta, también podrán leer los datos de Tor mientras dure la sesión. En
+Linux se crea con permisos solo para el usuario (`0700`).
+
+## D-16 — En Linux, si faltan unas bibliotecas de ventana, WoDW se cierra sin explicarlo bien
+
+1. **Qué pasa**: WoDW necesita en Linux `libxcursor1`, `libxkbcommon-x11-0` y `libxcb-xkb1`. En
+   un escritorio suelen venir ya instaladas, pero en un sistema mínimo pueden faltar. Si falta
+   `libxcursor1`, WoDW lo dice con un error al arrancar; si falta `libxkbcommon-x11-0`, se cierra
+   con un mensaje técnico (un pánico) que no explica qué hacer.
+2. **Qué hacer**: instalarlas, por ejemplo en Debian o Ubuntu con
+   `sudo apt install libxcursor1 libxkbcommon-x11-0 libxcb-xkb1`.
+3. **Siguiente paso**: en la próxima versión, WoDW lo comprobará al arrancar y lo explicará con un
+   mensaje claro.
+
+## D-15 — Vídeos H.264 con POC de tipo 2 y fotogramas desechables, sin probar
+
+1. **Qué pasa**: para `pic_order_cnt_type == 2` (UIT-T H.264 §8.2.1.3), el orden de presentación de
+   un fotograma que no sirve de referencia se calcula restando 1. El decodificador lo hace como dice
+   la norma, pero la batería de pruebas no tiene ningún flujo con ese caso.
+2. **Sin fallo observado**: es un hueco de las pruebas, no un error visto.
+3. **Siguiente paso**: un flujo de prueba sintético que lo cubra.

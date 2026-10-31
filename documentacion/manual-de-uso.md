@@ -12,7 +12,8 @@ llega reconstruido desde cero. Todo el tráfico sale por Tor, que viene dentro d
 WoDW son dos archivos que van juntos: `wodw`, la aplicación, y `wodw-worker`, el proceso aislado
 que abre cada página. Descomprime la descarga completa y no los separes. En Windows basta con hacer
 doble clic en `wodw.exe`; no hace falta instalarlo. En Linux o en Tails, ejecuta `./wodw` desde la
-carpeta donde lo hayas descomprimido.
+carpeta donde lo hayas descomprimido. WoDW es portable: todo lo que guarda se queda dentro de esa
+carpeta, así que puedes llevarla en un USB. Necesita poder escribir en ella.
 
 Al abrirse, la barra de abajo dice «Conectando a Tor… N %». Cuando pone **«Conectado a Tor.»**, ya
 puedes navegar. Si escribes una dirección antes de que termine, la aplicación espera a que Tor esté
@@ -34,6 +35,11 @@ El botón **Accesos** abre una lista de sitios útiles que se abren con un clic 
 también con su fiabilidad y el motivo. Trae dos directorios antiphishing, dark.fail y tor.taxi, que
 te dicen qué sitios están en línea y cuáles son sus direcciones auténticas, y la web del Tor
 Project. Ten en cuenta que esos directorios también listan mercados ilegales.
+
+Si escribes o pulsas una dirección `.onion` que se parece a una de esas direcciones verificadas
+(empieza o termina igual) pero no es ella, WoDW no la abre y te avisa en la pestaña. Lo normal es
+pulsar **Abrir la dirección verificada**; el botón **Abrir igualmente la otra dirección** solo tiene
+sentido si sabes con certeza que esa dirección es legítima.
 
 Los enlaces de la página aparecen al final, en la sección **Enlaces**, y se abren al pulsarlos. Los
 botones **⏴** y **⏵** van atrás y adelante, **+** abre una pestaña nueva y **×** cierra la que
@@ -67,7 +73,9 @@ motivo aparece en la propia pestaña. Si algo indica un ataque grave, salta el p
 se borra todo de la memoria y la aplicación se cierra al instante.
 
 Si pasas 30 minutos sin usarla, se borran las pestañas y el historial, y al cerrar la ventana se
-borra todo.
+borra todo. Eso incluye lo que Tor guarda en el disco mientras navegas: va a una carpeta
+`wodw-sin-rastro-…` junto al ejecutable que desaparece al cerrar, y si WoDW se cerró de golpe, la
+siguiente vez que lo abras.
 
 ## 6. Panel defensivo
 
@@ -112,9 +120,20 @@ pon `comprobar_al_iniciar = false` en la sección `[actualizaciones]` de `wodw.t
 Para cambiar algún ajuste, copia `wodw.ejemplo.toml` con el nombre `wodw.toml` junto al ejecutable y
 edítalo. Cada opción está explicada dentro del propio archivo.
 
-Por ejemplo, si no quieres que tu proveedor de internet vea que usas Tor, añade puentes en
-`[tor] puentes` (los consigues en https://bridges.torproject.org) y el programa del transporte en
-`[[tor.transportes]]`. Para navegar solo por sitios `.onion`, pon `solo_onion = true` en `[red]`. Si
+Por ejemplo, si no quieres que tu proveedor de internet vea que usas Tor, pon
+`puentes_integrados = "snowflake"` (o `"obfs4"`) en la sección `[tor]`: WoDW usará los puentes
+oficiales de Tor Project con el programa `lyrebird` que viene en la carpeta `transportes/`. Snowflake
+suele funcionar incluso donde Tor está bloqueado, aunque para abrir la conexión contacta con un
+intermediario a través de una red de distribución y con servidores STUN públicos, que ven tu
+dirección, no lo que haces. Con obfs4, Tor tarda un poco más en tener listos los circuitos por
+el puente: si una página .onion falla por eso nada más conectar, WoDW la reintenta una vez sola a los
+10 segundos (`[red] pausa_reintento_ms`), durante el primer minuto tras conectar
+(`ventana_reintento_tras_arranque_ms`; `0` lo desactiva).
+Si tienes tus propios puentes, ponlos en `[tor] puentes` (los consigues
+en https://bridges.torproject.org). Si no eliges nada, WoDW se encarga solo: intenta conectar
+directamente y, si en `segundos_por_intento` (60 de serie) no lo consigue, pasa a Snowflake y luego
+a obfs4; en la barra de estado verás, por ejemplo, «Conectando a Tor (puentes Snowflake)… 40 %».
+Si prefieres que conecte siempre directo, pon `puentes_automaticos = false`. Para navegar solo por sitios `.onion`, pon `solo_onion = true` en `[red]`. Si
 no quieres que se borre nada por inactividad, pon `minutos_inactividad_purga = 0`. Las opciones con
 las que arranca el registro están en `[registro]`, aunque también se cambian desde su panel, y el
 volumen inicial y los búferes de reproducción, en `[reproduccion]`. Para añadir un buscador, crea un
@@ -123,15 +142,19 @@ de búsqueda con `{consulta}` en el lugar donde van las palabras. Los accesos di
 en bloques `[[accesos.lista]]` con `nombre`, `descripcion` y `url`. Puedes indicar la `fiabilidad`
 (`verificado` o `sin_verificar`) y el `motivo`; si no lo haces, se muestran como «sin verificar».
 WoDW comprueba que cada dirección `.onion` esté bien escrita, incluida su suma de control interna.
+En `[seguridad]`, `gemela_caracteres_principio` y `gemela_caracteres_final` (4 por defecto) fijan
+cuántos caracteres iguales en un extremo bastan para avisar de una dirección gemela; no pueden ser 0.
+Asimismo, `anti_captura = true` activa la invisibilidad de la ventana frente a grabaciones y capturas de pantalla (en Windows); puedes desactivarla con `anti_captura = false` si necesitas expresamente tomar capturas de la aplicación. `segundos_portapapeles = 15` fija el tiempo tras el cual se vacía automáticamente el portapapeles si contiene texto copiado desde WoDW (enlaces, selección o direcciones onion); puedes desactivarlo con `0` si prefieres conservar las copias indefinidamente. Funciona en Windows y en Linux con X11; en Linux sin servidor gráfico no hay nada que vaciar. Con Wayland pasa por XWayland y no está comprobado, y un gestor de portapapeles del escritorio puede guardar su propia copia del historial.
 
 Si el archivo tiene un error, la aplicación no arranca y te dice qué campo falla: en Windows, en una
 ventana de aviso; en Linux, en la terminal desde la que la lanzaste.
 
 ## 11. ¿Hace falta una VPN?
 
-No. En Tails, de hecho, no funciona. En Windows, una VPN del sistema trabaja por debajo de WoDW (tú,
-luego la VPN, luego Tor), pero quien te da la VPN ve tu dirección real. Si lo que quieres es ocultar
-que usas Tor, usa puentes.
+No. WoDW no usa ninguna VPN: se conecta a Tor directamente, con el Tor que lleva dentro. En Tails,
+de hecho, una VPN no funciona. En Windows, una VPN del sistema trabajaría por debajo de WoDW (tú,
+luego la VPN, luego Tor), pero quien te da la VPN vería tu dirección real. Si lo que quieres es
+ocultar que usas Tor, usa los puentes integrados.
 
 ## 12. Lo que WoDW no puede hacer por ti
 

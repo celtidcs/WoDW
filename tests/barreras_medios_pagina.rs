@@ -1,4 +1,4 @@
-//! Barreras de CA-G1: las imágenes, audios y vídeos incrustados en una página
+//! Barreras: las imágenes, audios y vídeos incrustados en una página
 //! se listan, pero **no se descargan** hasta que el usuario los pulsa.
 
 use std::sync::atomic::{AtomicUsize, Ordering};

@@ -1,4 +1,4 @@
-//! Aviso de versión nueva (CA-VN1).
+//! Aviso de versión nueva.
 //!
 //! Al conectar con Tor, la sesión pregunta a la API de GitHub cuál es la
 //! última versión publicada, **por Tor** y con un aislamiento propio. Solo se

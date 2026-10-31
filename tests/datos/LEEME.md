@@ -17,3 +17,22 @@ $F -f lavfi -i "nullsrc=s=32x32:r=10:d=1,format=yuv420p,geq=lum='16+N*20':cb=128
 
 `orden-*`: diez fotogramas grises, cada uno más claro que el anterior (luminancia 16 + 20·n), para
 comprobar que los fotogramas salen en orden de presentación aunque el H.264 lleve fotogramas B.
+
+## `tor-browser-16.0-navegacion.bin`
+
+Bytes exactos de la petición que envió Tor Browser 16.0 para Windows al abrir
+`http://127.0.0.1:18083/` escribiendo la dirección (nivel de seguridad «Estándar», con «Solicitar
+versiones en inglés de las páginas web» activado). Descarga oficial
+`tor-browser-windows-x86_64-portable-16.0.exe` de `dist.torproject.org` (SHA-256
+`5bb6b180ff9f37535cc033821b3d94401e44df159dce9ffabaf3446b66ec940b`), con la firma comprobada contra
+la clave de Tor Browser Developers (huella `EF6E286DDA85EA2A4BA7DE684E2C6E8793298290`). La única
+preferencia cambiada fue `network.proxy.allow_hijacking_localhost = false`, que deja llegar a
+`127.0.0.1` sin pasar por Tor y no altera las cabeceras. Capturada el 2026-10-31 con un servidor
+local que guarda la petición tal cual. SHA-256:
+`b525e174597dfb30059a7cb94bca78b57e2daf08dc5ee450a2ac0c9dfa359221`.
+
+Frente a la captura de la 15.0.24 cambian solo el `User-Agent` (Firefox 140 → 153) y
+`Accept-Language` (`en-US,en;q=0.5` → `en-US,en;q=0.9`). Si no se activa el inglés, Tor Browser
+envía el idioma del sistema (por ejemplo `es-ES,es;q=0.9,en-US;q=0.8,en;q=0.7`), que distingue más.
+
+No comprobado: si el nivel «Muy seguro» o la versión de Linux envían exactamente lo mismo.

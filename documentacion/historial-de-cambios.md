@@ -1,5 +1,112 @@
 # Historial de cambios: WoDW (Waves on Dark Web)
 
+## Versión 0.3.0
+
+Esta versión va de no dejar rastro y de ponérselo más difícil a quien quiera atacarte. Es la más
+grande hasta ahora, y casi todo viene activado de serie: no hace falta tocar `wodw.toml` para
+tenerlo.
+
+### Nada sale de la carpeta de WoDW
+
+WoDW es ahora portable de fábrica. Todo lo que escribe se queda junto al ejecutable: los datos de
+Tor, el registro de la sesión y los canarios. Puedes llevarlo en una memoria USB y, al quitarla, no
+queda nada tuyo en el equipo. Las rutas relativas de `wodw.toml` se toman desde esa carpeta, la
+abras desde donde la abras.
+
+Tor ya no guarda en el disco qué nodos de entrada eligió, el directorio de la red ni los tiempos de
+los circuitos, porque eso delataba que habías usado Tor. Con `[tor] sin_rastro = true`, que viene así
+de serie, van a una carpeta junto al ejecutable que se borra al cerrar; si WoDW se cierra de golpe,
+la borra el siguiente arranque. El precio es que Tor elige nodos de entrada nuevos en cada sesión. Si
+prefieres conservarlos, con `sin_rastro = false` se guardan en la carpeta `datos-tor/`, también junto
+al ejecutable.
+
+En Linux, WoDW desactiva además las cachés de sombreadores del controlador gráfico, que dejaban
+copias en tu carpeta personal. Hay tres cosas que un programa no puede llevar a su carpeta: el perfil
+de la caja de arena de Windows, las huellas que el propio sistema deja de todo programa que se
+ejecuta y las cachés gráficas de Windows. Están explicadas en los
+[defectos conocidos](defectos-conocidos.md).
+
+### La memoria de WoDW no acaba en el disco
+
+Cuando falta memoria, el sistema puede pasar al disco partes de la memoria de los programas, y en
+WoDW esa memoria es lo que muestran las páginas. Ahora WoDW la bloquea para que no pueda acabar ahí
+(`[seguridad] bloquear_memoria = true`). En Windows ocupa algo más de memoria, sin que se note en la
+velocidad; si se llega al tope de `tope_memoria_bloqueada_mib` (2048 de serie), el registro lo
+anota. En Linux solo funciona si el límite `ulimit -l` es ilimitado; si no, el registro te lo dice y
+te explica cómo subirlo.
+
+El bloqueo no protege de la hibernación, que escribe toda la memoria en el disco. Por eso, al
+arrancar, WoDW comprueba si tu equipo puede hibernar y, si puede o no lo sabe, te lo dice una vez en
+el registro con la orden para desactivarla.
+
+### Ventana invisible a las capturas y portapapeles que se vacía solo
+
+En Windows, la ventana de WoDW sale en negro o no sale en las capturas de pantalla y en los
+grabadores de escritorio (`[seguridad] anti_captura = true`). No protege de una cámara que apunte a
+la pantalla ni de alguien con permisos de administrador. Tampoco podrás hacer tú capturas de WoDW
+mientras esté activada; si las necesitas, pon `anti_captura = false`. En Linux WoDW no puede
+hacerlo, y el registro lo avisa.
+
+Lo que copias desde WoDW se borra del portapapeles a los 15 segundos
+(`[seguridad] segundos_portapapeles`; con `0` no se borra). Solo se borra si sigue siendo lo que
+copiaste en WoDW: si entretanto has copiado otra cosa, no se toca. También se vacía en el acto con el
+botón del pánico, al cerrar y cuando se borra todo por inactividad. Funciona en Windows y en Linux
+con X11. Con Wayland no está comprobado, y un gestor de portapapeles del escritorio puede guardar su
+propia copia en el historial.
+
+### Más difícil de atacar
+
+- **Direcciones gemelas.** Una dirección onion que empieza o acaba igual que la de un buscador o un
+  acceso verificado, sin ser ella, ya no se abre sin más: la pestaña te avisa, te enseña las dos y te
+  ofrece la buena. Abrir la otra exige un botón aparte. Es el truco habitual de las páginas falsas.
+  Los cuatro caracteres por cada extremo que bastan para avisar se cambian en `[seguridad]`.
+- **Lista blanca en Linux.** El proceso aislado que abre las páginas solo puede hacer las llamadas
+  al sistema que necesita, y ya no puede pedir memoria ejecutable; cualquier otra cosa lo mata en el
+  acto. Así, un fallo en un decodificador no puede acabar ejecutando código inyectado.
+- **Vídeo H.264 en Rust.** El decodificador de H.264 en C se sustituye por uno escrito en Rust, sin
+  código inseguro. De paso se arreglan los fallos de imagen de los vídeos con fotogramas B, y un
+  vídeo no puede obligar a reservar más memoria de la que declara.
+- **Audio Opus sin escrituras.** El decodificador Opus que se usaba intentaba escribir registros de
+  depuración en una ruta fija de su autor. Donde esa carpeta no existe no escribía nada, y la caja de
+  arena se lo impedía igualmente, pero un decodificador no tiene por qué tocar el disco. WoDW usa
+  ahora una versión corregida que, además, decodifica más cerca de la referencia de Opus (libopus)
+  cuando se pierden o llegan dañados paquetes y al cambiar de modo.
+- **Pruebas de entradas maliciosas.** Todo lo que llega de la red (páginas, imágenes, audio, vídeo,
+  respuestas comprimidas) se somete a miles de entradas corruptas o truncadas para comprobar que
+  ninguna hace caer el programa.
+- **Dependencias al día.** Se actualizan las bibliotecas que tenían avisos de seguridad publicados,
+  entre ellas la compresión zstd que usa Tor y `tokio`.
+
+### Más parecido a Tor Browser al conectar
+
+- Hasta ahora cada pestaña tenía sus circuitos; ahora los tiene cada sitio dentro de cada pestaña,
+  como en Tor Browser, así que no se puede relacionar por el circuito lo que haces en un sitio con
+  lo que haces en otro.
+- Las peticiones llevan las mismas cabeceras que Tor Browser 16.0, en el mismo orden y con los
+  mismos valores, y WoDW entiende las respuestas comprimidas con gzip, deflate, brotli y zstd.
+- Ya no tienes que conseguir tus propios puentes: WoDW trae de serie los puentes obfs4 y Snowflake
+  oficiales de Tor Project y el programa que los hace funcionar (`[tor] puentes_integrados`), para
+  ocultar a tu proveedor de internet que usas Tor.
+- **Puentes automáticos.** Si no has elegido puentes y la conexión directa no llega en un minuto
+  (`[tor] segundos_por_intento`), WoDW prueba solo con Snowflake y después con obfs4, sin reiniciar.
+  La barra de estado dice qué está probando y, si nada funciona, qué ha probado y por qué falló cada
+  intento. Se desactiva con `[tor] puentes_automaticos = false`.
+- Con obfs4, Tor se declaraba listo un poco antes de poder abrir circuitos hacia servicios .onion y
+  las primeras páginas fallaban. Ahora, durante el primer minuto tras conectar, una página que falla
+  por eso se reintenta una vez sola a los 10 segundos (`[red] ventana_reintento_tras_arranque_ms` y
+  `pausa_reintento_ms`; con `0` en la ventana no se reintenta).
+
+### Descargas que puedes comprobar
+
+Las publicaciones vienen firmadas: `SHA256SUMS.txt` trae la huella de cada archivo y
+`SHA256SUMS.txt.sig` es su firma, con una clave cuya parte pública está en `firma/`. El README explica
+cómo comprobarlo. Además, las compilaciones son reproducibles: con el mismo código y el mismo
+compilador, cualquiera puede obtener ejecutables idénticos byte a byte a los publicados (ver
+`documentacion/infraestructura/reproducibilidad.md`).
+
+En Linux hacen falta también las bibliotecas de ventana `libxcursor1`, `libxkbcommon-x11-0` y
+`libxcb-xkb1`, que en un escritorio suelen venir ya instaladas (ver el README).
+
 ## Versión 0.2.1
 
 Esta versión arregla tres fallos de la 0.2.0 y amplía la búsqueda. Trae un cambio en la descarga

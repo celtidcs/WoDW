@@ -2,6 +2,8 @@
 
 use crate::configuracion::{Fiabilidad, MotorConfigurado};
 use crate::ids::eventos::{NivelSeveridad, VectorAmenaza};
+use crate::seguridad::hibernacion::Hibernacion;
+use crate::seguridad::memoria_bloqueada::{AvisoBloqueo, Intercambio};
 use egui::Color32;
 
 /// Nombre del producto.
@@ -53,6 +55,8 @@ pub const TEXTOS_DE_BOTONES: &[&str] = &[
     BOTON_BORRAR_REGISTRO,
     BOTON_CONFIRMAR,
     BOTON_CANCELAR,
+    BOTON_ABRIR_VERIFICADA,
+    BOTON_ABRIR_GEMELA,
 ];
 /// Botón para empezar a reproducir un audio o vídeo.
 pub const BOTON_REPRODUCIR: &str = "⏵ Reproducir";
@@ -156,12 +160,39 @@ pub fn aviso_enlace(aviso: &crate::seguridad::enlaces::AvisoEnlace) -> String {
 pub fn estado_tor(estado: &crate::maestro::sesion::EstadoTor) -> String {
     use crate::maestro::sesion::EstadoTor;
     match estado {
-        EstadoTor::Conectando(fraccion) => format!(
-            "Conectando a Tor… {:.0} %",
+        EstadoTor::Conectando { fraccion, via } => format!(
+            "Conectando a Tor ({})… {:.0} %",
+            nombre_via(*via),
             fraccion * crate::unidades::POR_CIENTO as f32
         ),
         EstadoTor::Listo => "Conectado a Tor.".to_string(),
-        EstadoTor::Error(e) => format!("Tor no disponible: {e}"),
+        EstadoTor::Error(fallos) => fallo_tor(fallos),
+    }
+}
+
+/// Nombre visible de una vía de conexión con Tor.
+pub fn nombre_via(via: crate::maestro::red::plan_arranque::ViaConexion) -> &'static str {
+    use crate::maestro::red::plan_arranque::ViaConexion;
+    match via {
+        ViaConexion::Directa => "conexión directa",
+        ViaConexion::Snowflake => "puentes Snowflake",
+        ViaConexion::Obfs4 => "puentes obfs4",
+        ViaConexion::PuentesPropios => "tus puentes",
+    }
+}
+
+/// Texto de un arranque fallido: con una sola vía, su motivo; con varias, lo
+/// que se ha probado y por qué falló cada una.
+fn fallo_tor(fallos: &[crate::maestro::red::plan_arranque::FalloIntento]) -> String {
+    match fallos {
+        [unico] => format!("Tor no disponible: {}", unico.motivo),
+        varios => {
+            let probado: Vec<String> = varios
+                .iter()
+                .map(|f| format!("{} ({})", nombre_via(f.via), f.motivo))
+                .collect();
+            format!("Tor no disponible; se ha probado: {}", probado.join("; "))
+        }
     }
 }
 
@@ -226,6 +257,79 @@ pub fn anotacion_fallo(mensaje: &str) -> String {
 /// Anotación del registro: evento del IDS.
 pub fn anotacion_ids(severidad: NivelSeveridad, vector: &VectorAmenaza) -> String {
     format!("IDS {severidad:?}: {vector:?}")
+}
+
+/// Orden de Windows que desactiva la hibernación (y borra `hiberfil.sys`).
+pub const ORDEN_DESACTIVAR_HIBERNACION_WINDOWS: &str = "powercfg /hibernate off";
+/// Orden de Linux (systemd) que impide hibernar, el reposo híbrido y la suspensión seguida de
+/// hibernación: según `systemd.special(7)`, `suspend-then-hibernate.target` es una unidad propia
+/// que no pasa por `hibernate.target`. `sleep.target` no se enmascara, porque bloquearía también
+/// la suspensión normal, que no escribe la memoria en el disco.
+pub const ORDEN_DESACTIVAR_HIBERNACION_LINUX: &str =
+    "systemctl mask hibernate.target hybrid-sleep.target suspend-then-hibernate.target";
+
+/// Situación del aviso de hibernación cuando el equipo puede hibernar.
+pub const SITUACION_PUEDE_HIBERNAR: &str = "El equipo puede hibernar.";
+/// Situación del aviso cuando no se ha podido comprobar (lado seguro: también se avisa).
+pub const SITUACION_HIBERNACION_NO_COMPROBADA: &str =
+    "No se ha podido comprobar si el equipo puede hibernar.";
+/// Situación para `NoPosible`, que nunca se anota (`preparar_aviso` lo descarta).
+pub const SITUACION_NO_PUEDE_HIBERNAR: &str = "El equipo no puede hibernar.";
+
+/// Anotación del registro: el equipo puede hibernar, o no se ha podido comprobar.
+pub fn anotacion_hibernacion(hibernacion: Hibernacion) -> String {
+    let situacion = match hibernacion {
+        Hibernacion::Posible => SITUACION_PUEDE_HIBERNAR,
+        Hibernacion::NoComprobada => SITUACION_HIBERNACION_NO_COMPROBADA,
+        // Nunca se anota (`preparar_aviso` lo descarta); el texto no miente si alguien lo pide.
+        Hibernacion::NoPosible => SITUACION_NO_PUEDE_HIBERNAR,
+    };
+    format!(
+        "Memoria: {situacion} Al hibernar, el sistema escribe toda la memoria en el disco, \
+         también la que WoDW mantiene fuera del intercambio. Para desactivarla: \
+         «{ORDEN_DESACTIVAR_HIBERNACION_WINDOWS}» (Windows, como administrador) o \
+         «{ORDEN_DESACTIVAR_HIBERNACION_LINUX}» (Linux, como superusuario)."
+    )
+}
+
+/// Anotación del registro: estado del bloqueo de memoria.
+pub fn anotacion_bloqueo_memoria(aviso: &AvisoBloqueo) -> String {
+    match aviso {
+        AvisoBloqueo::Degradado {
+            codigo_error,
+            tope_mib,
+        } => format!(
+            "Memoria: parte de la memoria nueva no se pudo bloquear (error {codigo_error}) y \
+             podría acabar en el archivo de intercambio. Tope actual: {tope_mib} MiB \
+             ([seguridad] tope_memoria_bloqueada_mib)."
+        ),
+        AvisoBloqueo::LinuxSinBloqueo {
+            limite_bytes,
+            intercambio,
+        } => {
+            let limite =
+                limite_bytes.map_or("ilimitado".to_string(), |b| format!("{} KiB", b / 1024));
+            let riesgo = match intercambio {
+                Intercambio::EnDisco => "Hay intercambio en disco: la memoria de WoDW podría acabar en él.",
+                Intercambio::SoloZram => {
+                    "Solo hay intercambio comprimido en RAM (zram) al arrancar; si se activa uno en disco \
+                     después, la memoria podría acabar en él."
+                }
+                Intercambio::Ninguno => {
+                    "No hay intercambio activo al arrancar; si se activa uno después (swapon), la \
+                     memoria podría acabar en él."
+                }
+            };
+            format!(
+                "Memoria sin bloquear: el límite de memoria bloqueable es {limite} y hace falta \
+                 que sea ilimitado. {riesgo} Para subirlo: LimitMEMLOCK=infinity en el servicio o \
+                 «memlock unlimited» en /etc/security/limits.conf."
+            )
+        }
+        AvisoBloqueo::LinuxFallo { errno } => {
+            format!("Memoria sin bloquear: mlockall falló (errno {errno}).")
+        }
+    }
 }
 
 /// Anotación del registro: reproducción iniciada.
@@ -340,6 +444,22 @@ pub const BOTON_BORRAR_REGISTRO: &str = "Borrar registro";
 pub const BOTON_CONFIRMAR: &str = "Sí, lo entiendo y quiero activarlo";
 /// Cancelar.
 pub const BOTON_CANCELAR: &str = "Cancelar";
+/// Título del aviso de dirección gemela.
+pub const AVISO_GEMELA: &str = "⚠ Esta dirección imita a un sitio verificado";
+/// Botón que abre la dirección verificada en lugar de la gemela.
+pub const BOTON_ABRIR_VERIFICADA: &str = "Abrir la dirección verificada";
+/// Botón que abre la gemela pese al aviso.
+pub const BOTON_ABRIR_GEMELA: &str = "Abrir igualmente la otra dirección";
+
+/// Explicación del aviso de dirección gemela.
+pub fn explicacion_gemela(pedida: &str, verificada: &str) -> String {
+    format!(
+        "Pediste {pedida}, que empieza o termina igual que {verificada}, una dirección \
+         verificada, pero no es ella. Quien suplanta un sitio fabrica direcciones así porque solo \
+         se suelen mirar los extremos. WoDW no la ha abierto."
+    )
+}
+
 /// Etiqueta de la ruta de guardado.
 pub const ETIQUETA_RUTA_REGISTRO: &str = "Archivo:";
 /// Registro vacío.

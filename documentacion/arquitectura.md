@@ -61,10 +61,13 @@ tampoco puede inundar al Maestro.
 
 | Módulo | Qué hace |
 |---|---|
-| `configuracion/` | Lee `wodw.toml`, lo valida al arrancar y define los valores por defecto, incluidos los buscadores y accesos directos con su fiabilidad. `onion.rs` comprueba las direcciones v3 con su suma de control (SHA3-256, rend-spec-v3), así que una dirección mal copiada se rechaza al arrancar. |
+| `configuracion/` | Lee `wodw.toml`, lo valida al arrancar y define los valores por defecto, incluidos los buscadores y accesos directos con su fiabilidad. `onion.rs` comprueba las direcciones v3 con su suma de control (SHA3-256, rend-spec-v3), así que una dirección mal copiada se rechaza al arrancar. `rutas.rs` es el único sitio que decide dónde se escribe en disco (datos de Arti, canarios, registro): todo cuelga de la carpeta del ejecutable, y las rutas relativas de `wodw.toml` se toman desde ella, para que WoDW sea portable. |
 | `maestro/red/http/` | Un cliente HTTP/1.1 pequeño y desconfiado: construye peticiones validadas (`peticion`), lee con plazos y límites (`lector`), interpreta la cabecera de forma estricta (`respuesta`) y lee el cuerpo con aritmética comprobada (`cuerpo`). |
 | `maestro/red/cliente.rs` | El cliente de Tor (`arti-client`), con **Stream Isolation** por pestaña y rotación de circuitos. |
+| `maestro/red/carpeta_efimera.rs` | Modo sin rastro: carpeta junto al ejecutable con cerrojo de archivo para el estado y la caché de Arti, borrada al cerrar; el arranque barre las huérfanas (sin cerrojo). La sesión se cierra antes (`ConexionSesion` espera a su hilo, que apaga el runtime con `[tor] ms_espera_cierre`) para que Windows pueda borrar los archivos. |
 | `maestro/red/configuracion_tor.rs` | Rutas de datos de Tor, puentes, transportes enchufables y **Vanguards**. |
+| `maestro/red/reintento.rs` | Reintento único de la conexión a un `.onion` que falla por falta de circuito nada más arrancar Tor (D-12): decisión pura y bucle genérico sobre la conexión, probados sin red. |
+| `maestro/red/plan_arranque.rs` | Puentes automáticos: el plan de vías (directa, Snowflake, obfs4, o la que eligió el usuario) y su recorrido con plazo por intento, que solo depende del rasgo `ArranquePorVias` y por eso se prueba sin red. |
 | `maestro/red/transporte.rs` | TLS (`native-tls`) sobre la conexión Tor cuando el destino es `https`. |
 | `maestro/navegacion/` | Sigue redirecciones, decide qué hacer según el tipo de contenido, lo manda al Worker y aplica la **respuesta automática** si algo es hostil. |
 | `maestro/proceso_worker.rs` | Lanza el sub-Worker efímero (en Windows, suspendido dentro de un AppContainer sin red y de un Job Object con límite de memoria), le da un plazo y reconoce si murió por intentar algo prohibido. Permite varias peticiones al mismo Worker para los medios. |
@@ -72,15 +75,19 @@ tampoco puede inundar al Maestro.
 | `maestro/versiones.rs` | Aviso de versión nueva: interpreta la respuesta de GitHub como no confiable. |
 | `registro.rs` | Registro de la sesión con contenido y guardado elegibles. |
 | `maestro/sesion.rs` | Un hilo propio con el runtime de Tokio: arranca Tor, alimenta el IDS y vigila los señuelos. |
+| `maestro/red/http/` | Cliente HTTP/1.1 endurecido. El submódulo `descompresion` se expone como `pub mod` para permitir su verificación independiente y pruebas barrera de fuzzing determinista de flujos comprimidos (gzip, deflate, brotli, zstd). |
 | `main.rs` y `bin/wodw-worker.rs` | Los dos ejecutables: la interfaz (Maestro) y el proceso aislado (Worker), que solo llama a `worker::ejecutar_proceso_worker`. |
 | `ipc/` | Los mensajes entre Maestro y Worker y el canal que los transporta. |
-| `worker/` | Lo que hace el Worker: `html` (texto, título, enlaces y medios incrustados), `imagen` y `avif` (a píxeles RGBA), `av1` y `yuv` (decodificación AV1 y reconstrucción de fotogramas), `medios/` (identificación y revisión estructural de contenedores, audio con `symphonia`/`opus-decoder` y su cadena de 48 kHz, vídeo en `fuente_video/` con una pieza para MP4, otra para WebM y otra para H.264), `entidades_html` (entidades HTML) y `sandbox/` (el encierro; `appcontainer/` separa el perfil y sus permisos, la creación del proceso y el citado de la línea de órdenes). |
+| `worker/` | Lo que hace el Worker: `html` (texto, título, enlaces y medios incrustados), `imagen` y `avif` (a píxeles RGBA), `av1` y `yuv` (decodificación AV1 y reconstrucción de fotogramas), `medios/` (identificación y revisión estructural de contenedores, audio con `symphonia`/`copus_decoder` y su cadena de 48 kHz, vídeo en `fuente_video/` con una pieza para MP4, otra para WebM y otra para H.264), `entidades_html` (entidades HTML) y `sandbox/` (el encierro; `appcontainer/` separa el perfil y sus permisos, la creación del proceso y el citado de la línea de órdenes). |
 | `seguridad/texto.rs`, `seguridad/enlaces.rs` | Higiene Unicode del texto y detección de enlaces engañosos, compartidas por Worker y Maestro. |
+| `seguridad/gemelas.rs` | Detección pura (sin red ni interfaz) de direcciones onion que imitan el principio o el final de una verificada; la ventana la consulta en `ir_a`, punto único de toda navegación, y muestra el aviso en vez de cargar. |
+| `seguridad/portapapeles.rs` | Control de temporización y purga efímera del portapapeles tras copiar desde WoDW (`segundos_portapapeles = 15`), validando huella SHA3-256 de no-interferencia con contenido externo, y vaciado inmediato ante pánico, cierre o inactividad. Acceso real en Windows (Win32) y en Linux con X11 (`arboard`); sin servidor gráfico se declara no disponible. |
 | `seguridad/sin_volcados.rs` | Terminación inmediata sin volcados de memoria, asignador que termina en vez de abortar y filtro de excepciones. |
+| `seguridad/memoria_bloqueada/` | Memoria fuera del archivo de intercambio: en Windows, el asignador base (`talc` sobre bloques bloqueados con `VirtualLock`) y la subida del conjunto de trabajo; en Linux, `mlockall` y la decisión pura según `RLIMIT_MEMLOCK` y `/proc/swaps`. |
 | `ids/` | Los eventos de seguridad y el motor que decide la contramedida. |
 | `seguridad/` | Señuelos en disco (canario), página trampa en memoria (Honeypot), firma en memoria y borrado seguro con `zeroize`. |
 | `unidades.rs` | Las constantes de conversión de unidades (milisegundos, minutos, tantos por ciento y por mil, KiB), para que ninguna cifra de conversión quede suelta. |
-| `ui/` | La ventana (`app/`: estado y eventos, anotaciones del registro y dibujado por separado), estado del navegador sin dependencias gráficas (`estado.rs`), paneles, reproductor (`reproductor.rs`, `salida_audio.rs` con `cpal`), panel del registro, panel de accesos directos (`panel_accesos.rs`), aviso de errores de arranque en una ventana (`error_arranque.rs`, porque en Windows el ejecutable ya no tiene consola), fuentes embebidas (`fuentes.rs`), icono, y todos los textos visibles en un único sitio (`textos.rs`). |
+| `ui/` | La ventana (`app/`: estado y eventos, anotaciones del registro y dibujado por separado), estado del navegador sin dependencias gráficas (`estado.rs`), paneles, reproductor (`reproductor.rs`, `salida_audio.rs` con `cpal`), panel del registro, panel de accesos directos (`panel_accesos.rs`), aviso de errores de arranque en una ventana (`error_arranque.rs`), anti-captura (`anticaptura.rs`, protección de ventana con `SetWindowDisplayAffinity`), fuentes embebidas (`fuentes.rs`), icono, y todos los textos visibles en un único sitio (`textos.rs`). La decisión de la anti-captura vive en `aplicar_segun_configuracion` y la vigilan las barreras; la conexión de `configurar_anti_captura` en `main.rs` necesita `CreationContext` y no se puede probar en `cargo test`: solo la vigila la prueba real con el ejecutable (`GetWindowDisplayAffinity`). |
 
 ## 3. Red
 
@@ -88,14 +95,37 @@ WoDW lleva Tor dentro gracias a `arti-client`, la implementación de Tor en Rust
 Tor. No hace falta instalar Tor aparte, no se abre ningún puerto local y los nombres de dominio se
 resuelven siempre dentro de Tor, nunca con el DNS del sistema.
 
-Cada pestaña tiene su propio cliente aislado (*Stream Isolation*), de modo que sus conexiones nunca
-comparten circuito con las de otra pestaña y un sitio no puede relacionar por el circuito lo que
-haces en dos de ellas. Cuando se rotan los circuitos, esos clientes se descartan y las peticiones
-siguientes salen por circuitos nuevos. Vanguards funciona en modo `lite` de serie, para dificultar
-que un servicio onion malicioso descubra qué nodo de entrada usas, y los puentes con transportes
-enchufables (obfs4, Snowflake) permiten ocultar al proveedor de internet que se está usando Tor.
+Cada pareja de pestaña y sitio tiene su propio cliente aislado (*Stream Isolation*), igual que Tor
+Browser aísla por sitio: dos sitios no comparten circuito ni dentro de una misma pestaña, y dos
+pestañas tampoco. El sitio es el de la dirección que se pide, así que una redirección a otro sitio
+usa los circuitos del nuevo. Cuando se rotan los circuitos, esos clientes se descartan y las
+peticiones siguientes salen por circuitos nuevos. Vanguards funciona en modo `lite` de serie, para
+dificultar que un servicio onion malicioso descubra qué nodo de entrada usas.
 
-El cliente HTTP es pequeño y desconfiado. Envía las mismas cabeceras que Tor Browser, espera un
+Los puentes integrados (`[tor] puentes_integrados`) usan las líneas oficiales del Expert Bundle de
+Tor Project, guardadas con su procedencia en `recursos/puentes/integrados.toml`, y el programa
+`lyrebird` de ese mismo paquete, que se distribuye en `transportes/` junto al ejecutable. Arti lo
+lanza como transporte gestionado. Si se piden puentes integrados y falta `lyrebird`, WoDW no arranca
+y lo dice.
+
+Si el usuario no ha elegido puentes, la sesión no arranca Tor una sola vez, sino que recorre un plan:
+directo, Snowflake y obfs4, cada intento con `[tor] segundos_por_intento` de plazo. Entre un intento
+y el siguiente no se crea otro cliente: `ClienteTor::cambiar_puentes` le pasa a Arti la
+configuración con los puentes nuevos (`TorClient::reconfigure`, todo o nada), así que la carpeta de
+estado, los aislamientos y el resto de la sesión siguen siendo los mismos. El arranque tampoco se
+cancela al agotarse un plazo: se cambian los puentes y se sigue esperando al mismo arranque, porque
+Arti suelta el cerrojo de su carpeta de estado al abandonar un arranque y, sin él, no deja activar
+puentes. Solo un arranque que termina con error se sustituye por otro. Snowflake va antes que
+obfs4 porque no depende de direcciones de puente que un censor pueda haber bloqueado. Una vía cuyo
+programa falta se salta con un aviso en el registro, en vez de detener el arranque. Una elección
+explícita (puentes integrados, propios o `puentes_automaticos = false`) deja un único intento sin
+plazo, como antes.
+
+El cliente HTTP es pequeño y desconfiado. Envía las cabeceras de una navegación de Tor Browser
+16.0 byte a byte (una prueba las compara con una captura real de Tor Browser guardada en
+`tests/datos/`), incluida la aceptación de páginas comprimidas. La descompresión
+(`maestro/red/http/descompresion.rs`) admite una sola codificación de las cuatro conocidas y nunca
+produce más bytes que el límite del cuerpo. Espera un
 instante aleatorio antes de cada petición, pone plazo a cada lectura y escritura y limita el tamaño
 de las cabeceras, del cuerpo y de cada bloque. Rechaza las respuestas ambiguas, como un
 `Transfer-Encoding` extraño, un `Content-Length` contradictorio o cabeceras plegadas, y también los
@@ -113,7 +143,7 @@ Landlock le quita todo acceso al sistema de archivos y, en los núcleos que lo a
 posibilidad de hacer `bind` o `connect` por TCP. Si el núcleo no aplica Landlock, el Worker se niega
 a procesar nada.
 
-Encima van dos filtros seccomp. El primero mata el proceso al instante si intenta crear sockets de
+Encima van cuatro filtros seccomp. El primero mata el proceso al instante si intenta crear sockets de
 red, conectarse, escuchar, ejecutar programas, depurar otros procesos o leer su memoria; el Maestro
 reconoce esa muerte y la trata como un incidente crítico. La única excepción es
 `socketpair(AF_UNIX)`, que Tokio necesita para arrancar y que crea un par de extremos locales sin
@@ -122,9 +152,35 @@ crear procesos (`fork`, `vfork`, `clone` sin `CLONE_THREAD` y `clone3`), porque 
 la orden de morir con el Maestro y podría sobrevivir al borrado de emergencia. Los hilos sí están
 permitidos. El error que se devuelve es `ENOSYS`, porque el filtro no puede leer las opciones de
 `clone3`; así la biblioteca de C reintenta con `clone`, donde sí se distingue un hilo de un proceso.
+El tercero hace fallar con `EACCES` cualquier apertura de archivo (`open`, `openat`, `openat2`): es lo
+mismo que ya responde Landlock, y seguiría siendo así aunque Landlock fallase.
+
+El cuarto es una **lista blanca** (`LLAMADAS_PERMITIDAS`): cualquier llamada al sistema que no esté
+en ella mata el proceso. La lista no se sacó leyendo el código, sino ejecutándolo: se registró con
+`strace` todo lo que hace el Worker real al procesar su repertorio completo (HTML, los nueve formatos
+de imagen, audio, vídeo y versiones dañadas de cada muestra) y un proceso de prueba confinado que
+cierra hilos, espera, consulta el reloj, cierra descriptores y atiende una señal. Unas pocas
+llamadas que no se pueden provocar de forma fiable (la vuelta de un manejador de señal, la reanudación
+de una espera interrumpida y las del reloj cuando el vDSO no responde) se incluyen deducidas, cada una
+justificada en el código con su página del manual. Algunas solo se permiten con ciertos argumentos:
+`prctl` solo para dar nombre a un hilo, `madvise` y `fcntl` solo con los valores medidos y, sobre todo,
+`mmap` y `mprotect` nunca con permiso de ejecución. Sin memoria ejecutable, un fallo en un
+decodificador no puede convertirse en ejecución de código inyectado (W^X). La lista es política de
+seguridad, no configuración: no hay opción para ampliarla ni para desactivarla. Solo existe medida
+para x86_64; en otra arquitectura el Worker se niega a arrancar en vez de quedarse sin filtro.
+
+Los filtros se apilan y el núcleo aplica la respuesta más restrictiva de todos ellos (matar gana a
+devolver un error, y devolver un error gana a permitir). Por eso la lista blanca incluye las llamadas
+que los filtros de error rechazan: si no, en vez de fallar con un error, matarían al Worker. Todos
+los filtros se instalan en todos los hilos a la vez (TSYNC), también en los creados antes.
+
+Lo que la lista blanca **no cubre**: el uso malicioso de una llamada permitida con argumentos
+permitidos (por ejemplo, gastar memoria hasta el límite) y las vulnerabilidades del propio núcleo en
+las llamadas que sí se permiten.
+
 Por último, `RLIMIT_AS` limita la memoria que puede reservar.
 
-**Windows** (`worker/sandbox/appcontainer.rs` y `worker/sandbox/windows.rs`). El Maestro crea el
+**Windows** (`worker/sandbox/appcontainer/` y `worker/sandbox/windows.rs`). El Maestro crea el
 Worker suspendido y dentro de un AppContainer sin ninguna capacidad. Al no tener `internetClient` ni
 ninguna otra, Windows le impide abrir conexiones de red, incluso hacia `127.0.0.1`; se comprobó
 contra internet real que el mismo programa conecta fuera de la jaula y no dentro. El AppContainer
@@ -154,6 +210,48 @@ sistema se queda sin memoria, en lugar de abortar, y un filtro de excepciones no
 lo mismo ante cualquier fallo. En Linux, además, el Maestro también se declara no volcable y sin
 *core*.
 
+**Memoria fuera del archivo de intercambio** (`seguridad/memoria_bloqueada/`, en el Maestro y en el
+Worker). Lo sensible no son unas pocas cadenas, sino todo lo que se muestra y las copias que hacen
+egui, Arti y los decodificadores; por eso se protege la memoria entera del proceso.
+
+- *Windows.* El asignador global (`AsignadorSinVolcado`) delega en `talc`, que reparte la memoria
+  desde bloques de 8 MiB pedidos con `VirtualAlloc` y bloqueados con `VirtualLock` **una vez** al
+  recibirlos; un bloque vacío vuelve al sistema con `VirtualFree`. Bloquear cada asignación costaba
+  de ×12 a ×74 (`VirtualLock` se serializa en el núcleo); con bloques, la decodificación H.264 real
+  no cambia de velocidad (0,98–1,01) y el arranque tampoco. El precio es memoria: los bloques solo
+  vuelven al sistema cuando quedan vacíos (en una decodificación que guarda todos los fotogramas, el
+  pico del conjunto de trabajo pasó de 206 a 364 MiB). Cuando `VirtualLock` responde
+  `ERROR_WORKING_SET_QUOTA`, se sube el conjunto de trabajo mínimo (pasos de 64 MiB, un intento por
+  bloque) sin pasar del tope. Si no se puede, el Maestro sirve el bloque sin bloquear, marca un
+  indicador atómico (dentro del asignador no se puede asignar ni escribir en el registro) y la
+  ventana lo anota una vez como incidente; el Worker termina con el código 4, que el Maestro trata
+  como la caída de un Worker. El tope del Worker es su límite del Job Object. Subir el mínimo
+  funciona también dentro del AppContainer con integridad baja (comprobado).
+- *Linux.* `mlockall(MCL_CURRENT | MCL_FUTURE | MCL_ONFAULT)` solo si `RLIMIT_MEMLOCK` es infinito
+  o, en el Worker, al menos su `RLIMIT_AS`: con `MCL_FUTURE`, superar el límite haría fallar las
+  asignaciones. El Maestro no tiene tope de memoria, así que solo bloquea con límite infinito. Si no
+  bloquea, avisa: como incidente si `/proc/swaps` muestra intercambio en disco (o algo que no se
+  reconoce como zram), como información si no hay ninguno o solo zram. `mlockall` no se hereda por
+  `exec`: cada ejecutable lo llama por su cuenta, antes del confinamiento.
+
+Lo que **no** cubre: la hibernación (copia la RAM al disco aunque esté bloqueada), la memoria de la
+GPU y del controlador gráfico, las copias que hagan otros procesos (portapapeles del sistema,
+compositor), los bloques reservados antes de leer la configuración (quedan bloqueados aunque
+`bloquear_memoria` sea falso) y, en Linux, un intercambio en disco activado después de arrancar.
+
+**Aviso de hibernación** (`src/seguridad/hibernacion.rs`). Como el bloqueo no cubre la hibernación,
+el Maestro comprueba al arrancar si el equipo puede hibernar y, con `bloquear_memoria` activo, deja
+un aviso que la ventana anota una sola vez en el registro (categoría Memoria, informativo: es una
+configuración del equipo, no un ataque). Windows: `GetPwrCapabilities`, hibernación posible si
+`SystemS4` y `HiberFilePresent`. Linux: `/sys/power/state` contiene `disk` y hay intercambio en
+disco (sin él no hay dónde guardar la imagen). Si no se puede comprobar, también avisa. La decisión
+es una función pura con tabla (`decidir_hibernacion_windows`, `decidir_hibernacion_linux`); la
+lectura se hace solo en el Maestro, porque el Worker no puede abrir archivos. El texto y las dos
+órdenes para desactivarla viven en `ui/textos.rs`; la de Linux enmascara `hibernate.target`,
+`hybrid-sleep.target` y `suspend-then-hibernate.target` (unidad propia según `systemd.special(7)`),
+pero no `sleep.target`, que bloquearía también la suspensión normal. Barreras en
+`tests/barreras_hibernacion.rs`.
+
 ## 5. Qué se muestra y cómo se limpia (modo «Safest»)
 
 **Páginas.** Un recorrido propio del HTML, sin construir un DOM, saca el título, el texto visible,
@@ -180,17 +278,25 @@ otras, que las páginas Ogg tengan un CRC correcto, que un FLAC empiece por su b
 los fragmentos RIFF, la etiqueta ID3 y las tramas ADTS cuadren, y que los elementos EBML de
 Matroska queden dentro de su contenedor.
 
-El audio se decodifica con `symphonia` y `opus-decoder`, ambos escritos en Rust sin `unsafe`. Se
+El audio se decodifica con `symphonia` y `copus_decoder`, ambos escritos en Rust sin `unsafe`.
+`copus_decoder` es la versión corregida y auditada de `opus-decoder` 0.1.1, sin los registros de
+depuración que esta escribía en rutas fijas del equipo de su autor y, desde su 0.2.0, más cercana a
+libopus 1.6.1 en la ocultación de pérdidas y las transiciones de modo. Se fija al commit exacto de la
+etiqueta `v0.2.1` de https://github.com/celtidcs/copus_decoder y lo vigila `tests/barrera_decodificador_opus.rs`. Se
 mezcla a estéreo, pasa por un filtro paso bajo Butterworth de orden 8 con corte en 18 kHz
 (configurable), se remuestrea a 48 kHz con una interpolación cúbica propia, vuelve a pasar por el
 mismo filtro y termina en un limitador de pico. El segundo filtro no es redundante: se midió que el
 residuo del remuestreo en 20,9 kHz queda 58 dB por debajo con él y solo 9,6 dB sin él.
 
-El vídeo MP4 se desmonta con `re_mp4` y se decodifica con OpenH264 de Cisco si es H.264, la única
-pieza escrita en C, o con `re_rav1d` si es AV1. El WebM se desmonta con `matroska-demuxer` y se
-decodifica con `re_rav1d`. Cada fotograma se reconstruye a RGBA en `worker/yuv.rs` y se entrega en
-orden de presentación. Si el vídeo no tiene pista de audio, se envía silencio para que el reloj de
-reproducción avance igualmente.
+El vídeo MP4 se desmonta con `re_mp4` y se decodifica con nuestra copia auditada y corregida de
+`rusty_h264` (en `parches/`) si es H.264, íntegramente en Rust y sin `unsafe` (`#![forbid(unsafe_code)]`,
+eliminando la dependencia en código C de OpenH264), o con `re_rav1d` si es AV1. El WebM se desmonta
+con `matroska-demuxer` y se decodifica con `re_rav1d`. La reordenación de fotogramas H.264 a orden de
+presentación la gobierna `OrdenPresentacionH264` conforme al DPB del nivel y el vaciado en cada IDR,
+y la resolución se comprueba de forma preventiva en los conjuntos de parámetros SPS (`exigir_limite_de_los_sps`)
+al abrir y en cada unidad de acceso antes de reservar memoria o decodificar. Cada fotograma se reconstruye
+a RGBA en `worker/yuv.rs` y se entrega en orden de presentación. Si el vídeo no tiene pista de audio, se
+envía silencio para que el reloj de reproducción avance igualmente.
 
 Ya en el Maestro, cada bloque se valida otra vez: que sea estéreo, que no supere el tope de
 muestras ni el pico permitido, que los fotogramas cuadren con sus dimensiones y que las marcas de
@@ -262,6 +368,15 @@ publique la versión corregida, la copia y esa sección se eliminarán.
 
 ## Limitaciones conocidas
 
+WoDW no pretende ser idéntico a Tor Browser: es otra herramienta, pensada para ser más segura, y
+eso tiene una consecuencia que hay que conocer. Las cabeceras de una navegación son idénticas, pero
+WoDW no pide los recursos de la página (hojas de estilo, imágenes, `favicon.ico`) como hace un
+navegador, así que un sitio que observe el patrón de peticiones puede notarlo. En `https`, la
+biblioteca de cifrado es la del sistema (no la de Firefox) y la conversación es HTTP/1.1, no HTTP/2,
+lo que también deja una huella distinta; la mayoría de los servicios onion usan `http`. Sin
+comprobar: si el nivel «Muy seguro» de Tor Browser o su versión de Linux envían exactamente lo mismo
+que la captura.
+
 El AppContainer deja dos huellas en el sistema. Crea un perfil vacío en el registro del usuario, que
 se borra al cerrar WoDW con normalidad; tras un pánico se queda y se reutiliza en el siguiente
 arranque. Además, concede al identificador del Worker permiso de lectura y ejecución sobre el
@@ -270,6 +385,8 @@ ejecutable.
 `egui` no compone texto complejo, así que el árabe, el persa y el jemer se ven con las letras
 sueltas, sin unir ni reordenar. Tampoco se admiten los vídeos VP8, VP9 ni Ogg Theora, porque solo
 existen decodificadores escritos en C que no se pueden incluir de forma portable.
+
+La protección anti-captura de pantalla (`SetWindowDisplayAffinity`) en Windows impide que software estándar a nivel de usuario capture la ventana de WoDW, pero no protege frente a captura física (cámaras externas), administradores locales, controladores en modo kernel ni depuradores de pantalla; en plataformas sin soporte (Linux X11/Wayland) la opción emite un aviso informativo en el registro de sesión y no tiene efecto.
 
 Tails todavía no se ha probado; el encierro de Linux se ha comprobado en un núcleo 6.6. La interfaz
 se dibuja con la GPU (`wgpu`), no por software.

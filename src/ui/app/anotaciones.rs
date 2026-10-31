@@ -4,6 +4,7 @@ use super::VentanaPrincipal;
 use crate::ids::motor::ResumenTelemetria;
 use crate::maestro::{FalloNavegacion, ResultadoNavegacion};
 use crate::registro::CategoriaRegistro;
+use crate::seguridad::{hibernacion, memoria_bloqueada};
 use crate::ui::textos;
 
 impl VentanaPrincipal {
@@ -26,6 +27,33 @@ impl VentanaPrincipal {
                 textos::anotacion_fallo(&f.mensaje),
             ),
         }
+    }
+
+    /// Pasa al registro, una sola vez, el aviso del bloqueo de memoria: un
+    /// incidente si la memoria puede acabar en el disco; si no, informativo.
+    pub(super) fn anotar_bloqueo_memoria(&mut self) {
+        let Some(aviso) = memoria_bloqueada::tomar_aviso() else {
+            return;
+        };
+        let categoria = if aviso.es_incidente() {
+            CategoriaRegistro::Incidente
+        } else {
+            CategoriaRegistro::Memoria
+        };
+        self.registro
+            .anotar(categoria, textos::anotacion_bloqueo_memoria(&aviso));
+    }
+
+    /// Pasa al registro, una sola vez, el aviso de hibernación: es
+    /// una configuración del equipo, no un ataque, y va como informativo.
+    pub(super) fn anotar_hibernacion(&mut self) {
+        let Some(hibernacion) = hibernacion::tomar_aviso() else {
+            return;
+        };
+        self.registro.anotar(
+            CategoriaRegistro::Memoria,
+            textos::anotacion_hibernacion(hibernacion),
+        );
     }
 
     /// Pasa al registro los eventos nuevos del IDS.

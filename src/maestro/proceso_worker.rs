@@ -16,7 +16,10 @@ use crate::ipc::mensajes::{OrdenWorker, RespuestaWorker};
 use crate::ipc::CanalIpc;
 use crate::maestro::medios::productor::CanalMedio;
 use crate::maestro::navegacion::FuturoCaja;
-use crate::worker::{ARGUMENTO_MODO_WORKER, ARGUMENTO_PARAMETROS_WORKER};
+use crate::seguridad::memoria_bloqueada::CODIGO_MEMORIA_NO_BLOQUEABLE;
+use crate::worker::{
+    ARGUMENTO_MODO_WORKER, ARGUMENTO_PARAMETROS_WORKER, ARGUMENTO_SIN_BLOQUEO_MEMORIA,
+};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -64,19 +67,20 @@ pub struct SubWorker {
 }
 
 impl SubWorker {
-    /// Lanza `ejecutable` en modo Worker con los parámetros serializados.
+    /// Lanza `ejecutable` en modo Worker con `argumentos` (los de
+    /// [`ProcesadorSubworker::argumentos`]).
     ///
     /// # Errors
     /// [`ErrorApp::Proceso`] si no se puede lanzar y [`ErrorApp::Sandbox`] si no
     /// se puede asignar al Job Object (en ese caso el proceso se destruye).
     pub fn lanzar(
         ejecutable: &Path,
-        parametros: &str,
+        argumentos: &[&str],
         limite_respuesta: usize,
         limite_orden: usize,
         memoria_maxima_bytes: u64,
     ) -> Resultado<Self> {
-        let (hijo, salida, entrada) = lanzar_proceso(ejecutable, parametros, memoria_maxima_bytes)?;
+        let (hijo, salida, entrada) = lanzar_proceso(ejecutable, argumentos, memoria_maxima_bytes)?;
         Ok(Self {
             hijo,
             canal: CanalIpc::con_limites(salida, entrada, limite_respuesta, limite_orden),
@@ -106,7 +110,12 @@ impl SubWorker {
         orden: &OrdenWorker,
         plazo: Duration,
     ) -> Resultado<RespuestaWorker> {
-        self.canal.enviar(orden).await?;
+        // Si el Worker muere mientras recibe la orden (p. ej. no pudo bloquear
+        // su memoria), la escritura falla con la tubería rota: se informa de su
+        // estado de salida, que dice la causa, en vez del error de la tubería.
+        if let Err(error) = self.canal.enviar(orden).await {
+            return Err(self.estado_si_murio().await.unwrap_or(error));
+        }
         let recepcion = tokio::time::timeout(plazo, self.canal.recibir::<RespuestaWorker>())
             .await
             .map_err(|_| ErrorApp::TiempoAgotado {
@@ -120,34 +129,71 @@ impl SubWorker {
     }
 
     /// Construye el error a partir del estado de salida del proceso.
-    #[cfg(not(target_os = "windows"))]
     async fn terminacion_anomala(&mut self) -> ErrorApp {
-        match tokio::time::timeout(PLAZO_ESTADO_SALIDA, self.hijo.wait()).await {
-            Ok(Ok(estado)) => ErrorApp::WorkerTerminado {
-                violacion_llamada_sistema: muerto_por_seccomp(estado),
-                detalle: estado.to_string(),
-            },
-            _ => sin_estado_de_salida(),
-        }
+        self.estado_si_murio()
+            .await
+            .unwrap_or_else(sin_estado_de_salida)
     }
 
-    /// Construye el error a partir del código de salida del proceso.
+    /// Si el proceso termina antes de [`PLAZO_ESTADO_SALIDA`], el error con su
+    /// estado de salida; si sigue vivo, `None`.
+    #[cfg(not(target_os = "windows"))]
+    async fn estado_si_murio(&mut self) -> Option<ErrorApp> {
+        let estado = tokio::time::timeout(PLAZO_ESTADO_SALIDA, self.hijo.wait())
+            .await
+            .ok()?
+            .ok()?;
+        let detalle = match estado.code().and_then(|c| u32::try_from(c).ok()) {
+            Some(CODIGO_MEMORIA_NO_BLOQUEABLE) => {
+                detalle_codigo_salida(CODIGO_MEMORIA_NO_BLOQUEABLE)
+            }
+            _ => estado.to_string(),
+        };
+        Some(ErrorApp::WorkerTerminado {
+            violacion_llamada_sistema: muerto_por_seccomp(estado),
+            detalle,
+        })
+    }
+
+    /// Si el proceso termina antes de [`PLAZO_ESTADO_SALIDA`], el error con su
+    /// código de salida; si sigue vivo, `None`.
     #[cfg(target_os = "windows")]
-    async fn terminacion_anomala(&mut self) -> ErrorApp {
+    async fn estado_si_murio(&mut self) -> Option<ErrorApp> {
         /// Intervalo de sondeo del código de salida (sin bloquear el runtime).
         const SONDEO: Duration = Duration::from_millis(10);
         let limite = tokio::time::Instant::now() + PLAZO_ESTADO_SALIDA;
         while tokio::time::Instant::now() < limite {
             if let Some(codigo) = self.hijo.proceso.esperar(0) {
-                return ErrorApp::WorkerTerminado {
+                return Some(ErrorApp::WorkerTerminado {
                     violacion_llamada_sistema: false,
-                    detalle: format!("código de salida {codigo:#x}"),
-                };
+                    detalle: detalle_codigo_salida(codigo),
+                });
             }
             tokio::time::sleep(SONDEO).await;
         }
-        sin_estado_de_salida()
+        None
     }
+}
+
+/// Argumentos de línea de órdenes del Worker.
+fn argumentos_worker(parametros: &str, bloquear_memoria: bool) -> Vec<&str> {
+    let mut argumentos = vec![
+        ARGUMENTO_MODO_WORKER,
+        ARGUMENTO_PARAMETROS_WORKER,
+        parametros,
+    ];
+    if !bloquear_memoria {
+        argumentos.push(ARGUMENTO_SIN_BLOQUEO_MEMORIA);
+    }
+    argumentos
+}
+
+/// Detalle legible del código de salida de un Worker muerto sin responder.
+pub fn detalle_codigo_salida(codigo: u32) -> String {
+    if codigo == CODIGO_MEMORIA_NO_BLOQUEABLE {
+        return format!("código de salida {codigo:#x}: no pudo bloquear su memoria");
+    }
+    format!("código de salida {codigo:#x}")
 }
 
 /// Error de un Worker que cerró el canal sin dejar estado de salida.
@@ -162,14 +208,12 @@ fn sin_estado_de_salida() -> ErrorApp {
 #[cfg(not(target_os = "windows"))]
 fn lanzar_proceso(
     ejecutable: &Path,
-    parametros: &str,
+    argumentos: &[&str],
     _memoria_maxima_bytes: u64,
 ) -> Resultado<(ProcesoWorker, Lector, Escritor)> {
     // En Linux el Worker se limita a sí mismo (RLIMIT_AS) al confinarse.
     let mut hijo = Command::new(ejecutable)
-        .arg(ARGUMENTO_MODO_WORKER)
-        .arg(ARGUMENTO_PARAMETROS_WORKER)
-        .arg(parametros)
+        .args(argumentos)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -188,19 +232,11 @@ fn lanzar_proceso(
 #[cfg(target_os = "windows")]
 fn lanzar_proceso(
     ejecutable: &Path,
-    parametros: &str,
+    argumentos: &[&str],
     memoria_maxima_bytes: u64,
 ) -> Resultado<(ProcesoWorker, Lector, Escritor)> {
     let job = JobObjectGuardian::nuevo(memoria_maxima_bytes)?;
-    let mut proceso = appcontainer::lanzar(
-        ejecutable,
-        &[
-            ARGUMENTO_MODO_WORKER,
-            ARGUMENTO_PARAMETROS_WORKER,
-            parametros,
-        ],
-        &job,
-    )?;
+    let mut proceso = appcontainer::lanzar(ejecutable, argumentos, &job)?;
     let (Some(entrada), Some(salida)) = (proceso.tomar_entrada(), proceso.tomar_salida()) else {
         return Err(ErrorApp::Proceso(
             "el Worker no expone stdin/stdout".to_string(),
@@ -259,6 +295,7 @@ pub struct ProcesadorSubworker {
     ejecutable: PathBuf,
     parametros: String,
     configuracion: ConfiguracionWorker,
+    bloquear_memoria: bool,
 }
 
 impl ProcesadorSubworker {
@@ -281,7 +318,15 @@ impl ProcesadorSubworker {
             ejecutable,
             parametros,
             configuracion,
+            bloquear_memoria: true,
         })
+    }
+
+    /// Fija si los Workers bloquean su memoria (`[seguridad] bloquear_memoria`;
+    /// por defecto, sí).
+    pub fn con_bloqueo_memoria(mut self, activo: bool) -> Self {
+        self.bloquear_memoria = activo;
+        self
     }
 
     /// Procesa una orden en un Worker nuevo que se destruye al terminar.
@@ -313,11 +358,16 @@ impl ProcesadorSubworker {
     fn lanzar(&self) -> Resultado<SubWorker> {
         SubWorker::lanzar(
             &self.ejecutable,
-            &self.parametros,
+            &self.argumentos(),
             self.configuracion.limite_mensaje_ipc_bytes,
             self.configuracion.limite_orden_ipc_bytes,
             self.configuracion.memoria_maxima_worker_bytes,
         )
+    }
+
+    /// Argumentos de línea de órdenes con los que se lanza cada Worker.
+    pub fn argumentos(&self) -> Vec<&str> {
+        argumentos_worker(&self.parametros, self.bloquear_memoria)
     }
 }
 

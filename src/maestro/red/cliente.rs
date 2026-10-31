@@ -1,21 +1,27 @@
-//! Cliente Tor embebido con aislamiento de flujos por pestaña.
+//! Cliente Tor embebido con aislamiento de flujos por pestaña y por sitio.
 //!
-//! Cada pestaña obtiene su propio cliente aislado (`isolated_client`), de modo
-//! que sus flujos nunca comparten circuito con los de otra pestaña. «Rotar el
-//! aislamiento» descarta esos clientes: las peticiones siguientes de cada
-//! pestaña viajan por circuitos nuevos. Los circuitos antiguos no se cierran de
+//! Como en Tor Browser, cada sitio tiene sus propios circuitos: cada pareja
+//! (pestaña, sitio) obtiene su propio cliente aislado (`isolated_client`), de
+//! modo que dos sitios nunca comparten circuito, ni siquiera visitados desde la
+//! misma pestaña, y dos pestañas tampoco. «Rotar el aislamiento» descarta esos
+//! clientes: las peticiones siguientes viajan por circuitos nuevos. Los circuitos antiguos no se cierran de
 //! inmediato (Arti no expone esa operación en su API estable), pero ya no
 //! transportan tráfico de WoDW.
 
-use super::configuracion_tor::construir_configuracion_tor;
+use super::configuracion_tor::{carpeta_del_programa, construir_configuracion_arti};
 use super::http::{ejecutar_peticion_en_flujo, PeticionHttp, RespuestaHttp};
+use super::plan_arranque::ArranquePorVias;
+use super::reintento::{conectar_con_reintento, FalloConexion, PoliticaReintento};
 use super::transporte::conectar_tls;
-use crate::configuracion::{ConfiguracionRedHttp, ConfiguracionTor};
+use crate::configuracion::{ConfiguracionRedHttp, ConfiguracionTor, PuentesIntegrados};
 use crate::error::{ErrorApp, Resultado};
 use arti_client::TorClient;
 use std::collections::HashMap;
+use std::future::Future;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+use tor_config::Reconfigure;
 use tor_rtcompat::PreferredRuntime;
 use url::Url;
 
@@ -25,7 +31,8 @@ const PUERTO_HTTPS: u16 = 443;
 const PUERTO_HTTP: u16 = 80;
 
 /// Cliente Tor concreto sobre el runtime de Tokio.
-type ClienteArti = TorClient<PreferredRuntime>;
+/// Cliente de Arti con el runtime de Tokio.
+pub type ClienteArti = TorClient<PreferredRuntime>;
 
 /// Estado del arranque (bootstrap) de Tor.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -36,11 +43,26 @@ pub struct EstadoArranque {
     pub listo: bool,
 }
 
+/// Clave de aislamiento: cada pareja (pestaña, sitio) tiene sus circuitos.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct ClaveAislamiento {
+    pestana: u64,
+    /// Host del sitio en minúsculas (los nombres no distinguen mayúsculas).
+    sitio: String,
+}
+
 /// Cliente Tor del Proceso Maestro.
 pub struct ClienteTor {
     base: Arc<ClienteArti>,
-    aislados: Mutex<HashMap<u64, Arc<ClienteArti>>>,
+    aislados: Mutex<HashMap<ClaveAislamiento, Arc<ClienteArti>>>,
     red: ConfiguracionRedHttp,
+    /// Sección `[tor]` con la que se creó: base de los cambios de puentes.
+    tor: ConfiguracionTor,
+    /// Carpeta de la que cuelgan `transportes/` y las rutas de transporte.
+    carpeta_programa: PathBuf,
+    /// Momento en que terminó bien el último arranque: abre la ventana de
+    /// reintento de [`super::reintento`].
+    arranque_correcto: Mutex<Option<Instant>>,
 }
 
 impl std::fmt::Debug for ClienteTor {
@@ -59,17 +81,57 @@ impl ClienteTor {
         tor: &ConfiguracionTor,
         red: ConfiguracionRedHttp,
     ) -> Resultado<Self> {
+        Self::nuevo_sin_arranque_en(tor, red, &carpeta_del_programa()?)
+    }
+
+    /// Como [`Self::nuevo_sin_arranque`], con `carpeta_programa` como carpeta
+    /// de la que cuelgan `transportes/` y las rutas relativas de los
+    /// transportes (en producción, la del ejecutable).
+    ///
+    /// # Errors
+    /// Los de [`Self::nuevo_sin_arranque`].
+    pub fn nuevo_sin_arranque_en(
+        tor: &ConfiguracionTor,
+        red: ConfiguracionRedHttp,
+        carpeta_programa: &Path,
+    ) -> Resultado<Self> {
         let runtime = PreferredRuntime::current()
             .map_err(|e| ErrorApp::RedArti(format!("runtime no disponible: {e}")))?;
         let base = TorClient::with_runtime(runtime)
-            .config(construir_configuracion_tor(tor)?)
+            .config(construir_configuracion_arti(tor, carpeta_programa)?)
             .create_unbootstrapped()
             .map_err(|e| ErrorApp::RedArti(format!("no se pudo crear el cliente Tor: {e}")))?;
         Ok(Self {
             base,
             aislados: Mutex::new(HashMap::new()),
             red,
+            tor: tor.clone(),
+            carpeta_programa: carpeta_programa.to_path_buf(),
+            arranque_correcto: Mutex::new(None),
         })
+    }
+
+    /// Cambia los puentes integrados del cliente en marcha, sin reiniciarlo:
+    /// `Ninguno` vuelve a la conexión directa (más los puentes propios, si
+    /// los hubiera). Arti aplica el cambio entero o nada.
+    ///
+    /// # Errors
+    /// [`ErrorApp::CircuitoTor`] si falta `lyrebird` para esos puentes o si
+    /// Arti rechaza el cambio.
+    pub fn cambiar_puentes(&self, tipo: PuentesIntegrados) -> Resultado<()> {
+        let tor = ConfiguracionTor {
+            puentes_integrados: tipo,
+            ..self.tor.clone()
+        };
+        let configuracion = construir_configuracion_arti(&tor, &self.carpeta_programa)?;
+        self.base
+            .reconfigure(&configuracion, Reconfigure::AllOrNothing)
+            .map_err(|e| {
+                ErrorApp::CircuitoTor(format!(
+                    "Arti no acepta el cambio de puentes: {}",
+                    con_causas(&e)
+                ))
+            })
     }
 
     /// Conecta con la red Tor y descarga el consenso.
@@ -80,7 +142,20 @@ impl ClienteTor {
         self.base
             .bootstrap()
             .await
-            .map_err(|e| ErrorApp::RedArti(format!("fallo en el arranque de Tor: {e}")))
+            .map_err(|e| ErrorApp::RedArti(format!("fallo en el arranque de Tor: {e}")))?;
+        *self
+            .arranque_correcto
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
+        Ok(())
+    }
+
+    /// Tiempo transcurrido desde el último arranque correcto, o `None` si aún no lo hubo.
+    fn desde_arranque_correcto(&self) -> Option<Duration> {
+        self.arranque_correcto
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .map(|momento| momento.elapsed())
     }
 
     /// Progreso actual del arranque.
@@ -92,9 +167,9 @@ impl ClienteTor {
         }
     }
 
-    /// Descarta los clientes aislados de todas las pestañas.
+    /// Descarta los clientes aislados de todas las pestañas y sitios.
     ///
-    /// Devuelve cuántas pestañas tenían un aislamiento activo.
+    /// Devuelve cuántos aislamientos (pareja pestaña y sitio) había activos.
     pub fn rotar_aislamiento(&self) -> usize {
         let mut aislados = self.aislados.lock().unwrap_or_else(PoisonError::into_inner);
         let renovados = aislados.len();
@@ -102,45 +177,81 @@ impl ClienteTor {
         renovados
     }
 
-    /// Olvida el aislamiento de una pestaña cerrada.
+    /// Olvida los aislamientos de todos los sitios de una pestaña cerrada.
     pub fn olvidar_pestana(&self, id_pestana: u64) {
         self.aislados
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .remove(&id_pestana);
+            .retain(|clave, _| clave.pestana != id_pestana);
     }
 
-    /// Cliente aislado de una pestaña; lo crea si no existe.
-    pub(crate) fn cliente_de_pestana(&self, id_pestana: u64) -> Arc<ClienteArti> {
+    /// Cliente aislado (circuitos propios) para `sitio` en la pestaña
+    /// `id_pestana`; lo crea si no existe.
+    pub fn cliente_aislado(&self, id_pestana: u64, sitio: &str) -> Arc<ClienteArti> {
+        let clave = ClaveAislamiento {
+            pestana: id_pestana,
+            sitio: sitio.to_ascii_lowercase(),
+        };
         self.aislados
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .entry(id_pestana)
+            .entry(clave)
             .or_insert_with(|| self.base.isolated_client())
             .clone()
     }
 
-    /// Descarga `url` por el circuito aislado de la pestaña.
+    /// Cliente aislado con el que se descarga `url` desde la pestaña
+    /// `id_pestana`: el del sitio de `url`.
+    ///
+    /// # Errors
+    /// [`ErrorApp::EntradaInvalida`] si la URL no tiene host.
+    pub fn cliente_para_url(&self, id_pestana: u64, url: &Url) -> Resultado<Arc<ClienteArti>> {
+        let sitio = url.host_str().ok_or(ErrorApp::EntradaInvalida {
+            campo: "url",
+            motivo: "la dirección no tiene sitio".to_string(),
+        })?;
+        Ok(self.cliente_aislado(id_pestana, sitio))
+    }
+
+    /// Descarga `url` por el circuito aislado de la pestaña y del sitio.
     ///
     /// # Errors
     /// [`ErrorApp::EntradaInvalida`] si la URL no es http/https o viola
     /// `solo_onion`, [`ErrorApp::TiempoAgotado`] si la conexión no se abre a
-    /// tiempo, y los errores de [`ejecutar_peticion_en_flujo`].
+    /// tiempo, y los errores de [`ejecutar_peticion_en_flujo`]. Nada más
+    /// arrancar Tor, la falta de circuito onion se reintenta una vez
+    /// ([`super::reintento`]).
     pub async fn obtener(&self, id_pestana: u64, url: &Url) -> Resultado<RespuestaHttp> {
         let destino = Destino::desde_url(url, self.red.solo_onion)?;
         let peticion = PeticionHttp::get(&destino.host, destino.puerto, &destino.ruta)?;
-        let cliente = self.cliente_de_pestana(id_pestana);
+        let cliente = self.cliente_para_url(id_pestana, url)?;
         let plazo = Duration::from_millis(self.red.tiempo_espera_conexion_ms);
-        let flujo = tokio::time::timeout(
-            plazo,
-            cliente.connect((destino.host.as_str(), destino.puerto)),
+        let flujo = conectar_con_reintento(
+            PoliticaReintento::desde_red(&self.red),
+            || self.desde_arranque_correcto(),
+            || async {
+                match tokio::time::timeout(
+                    plazo,
+                    cliente.connect((destino.host.as_str(), destino.puerto)),
+                )
+                .await
+                {
+                    Err(_) => Err(FalloConexion::TiempoAgotado),
+                    Ok(resultado) => resultado.map_err(FalloConexion::Arti),
+                }
+            },
+            tokio::time::sleep,
         )
         .await
-        .map_err(|_| ErrorApp::TiempoAgotado {
-            operacion: "conexión Tor",
-            milisegundos: self.red.tiempo_espera_conexion_ms,
-        })?
-        .map_err(|e| ErrorApp::RedArti(mensaje_conexion_fallida(&destino.host, &e.to_string())))?;
+        .map_err(|fallo| match fallo {
+            FalloConexion::TiempoAgotado => ErrorApp::TiempoAgotado {
+                operacion: "conexión Tor",
+                milisegundos: self.red.tiempo_espera_conexion_ms,
+            },
+            FalloConexion::Arti(e) => {
+                ErrorApp::RedArti(mensaje_conexion_fallida(&destino.host, &e.to_string()))
+            }
+        })?;
         if destino.cifrado {
             let mut tls = conectar_tls(flujo, &destino.host, plazo).await?;
             ejecutar_peticion_en_flujo(&mut tls, &peticion, &self.red).await
@@ -149,6 +260,30 @@ impl ClienteTor {
             ejecutar_peticion_en_flujo(&mut flujo, &peticion, &self.red).await
         }
     }
+}
+
+impl ArranquePorVias for ClienteTor {
+    fn cambiar_puentes(&self, tipo: PuentesIntegrados) -> Resultado<()> {
+        ClienteTor::cambiar_puentes(self, tipo)
+    }
+
+    fn arrancar(&self) -> impl Future<Output = Resultado<()>> + Send {
+        ClienteTor::arrancar(self)
+    }
+}
+
+/// Mensaje de `error` seguido de sus causas («a: b: c»): Arti resume en el
+/// primer nivel («Unable to change configuration») y deja el motivo en las
+/// causas.
+fn con_causas(error: &dyn std::error::Error) -> String {
+    let mut mensaje = error.to_string();
+    let mut causa = error.source();
+    while let Some(c) = causa {
+        mensaje.push_str(": ");
+        mensaje.push_str(&c.to_string());
+        causa = c.source();
+    }
+    mensaje
 }
 
 /// Explicaciones en español de los errores de conexión de Arti más comunes:
@@ -248,25 +383,8 @@ impl Destino {
 mod tests {
     use super::*;
 
-    #[tokio::test]
-    async fn rotar_renueva_el_aislamiento_de_cada_pestana() {
-        // Directorios temporales propios: la prueba no toca los de Arti del usuario.
-        let base = std::env::temp_dir().join(format!("wodw_arti_{}", std::process::id()));
-        let tor = ConfiguracionTor {
-            ruta_estado: Some(base.join("estado")),
-            ruta_cache: Some(base.join("cache")),
-            ..Default::default()
-        };
-        let cliente =
-            ClienteTor::nuevo_sin_arranque(&tor, ConfiguracionRedHttp::default()).unwrap();
-        let antes = cliente.cliente_de_pestana(1);
-        assert!(Arc::ptr_eq(&antes, &cliente.cliente_de_pestana(1)));
-        assert!(!Arc::ptr_eq(&antes, &cliente.cliente_de_pestana(2)));
-        assert_eq!(cliente.rotar_aislamiento(), 2);
-        assert!(!Arc::ptr_eq(&antes, &cliente.cliente_de_pestana(1)));
-        drop(cliente);
-        let _ = std::fs::remove_dir_all(&base);
-    }
+    // La prueba de `rotar_aislamiento` vive en `tests/barreras_circuitos.rs`, que borra y
+    // comprueba los directorios temporales de Arti.
 
     #[test]
     fn destino_rechaza_esquemas_y_respeta_solo_onion() {

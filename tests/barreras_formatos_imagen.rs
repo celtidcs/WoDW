@@ -1,5 +1,5 @@
-//! Barreras de los formatos de imagen ampliados (CA-I4) y de la identificación
-//! por contenido (CA-C1).
+//! Barreras de los formatos de imagen ampliados y de la identificación
+//! por contenido.
 
 use std::io::Cursor;
 use wodw::configuracion::ConfiguracionWorker;
@@ -39,7 +39,7 @@ fn codificar(img: &image::RgbaImage, formato: image::ImageFormat) -> Vec<u8> {
     c.into_inner()
 }
 
-/// CA-I4: TIFF, ICO y QOI se decodifican a sus píxeles exactos.
+/// TIFF, ICO y QOI se decodifican a sus píxeles exactos.
 #[test]
 fn tiff_ico_y_qoi_se_reconstruyen() {
     let img = image::RgbaImage::from_fn(5, 3, |x, y| {
@@ -60,7 +60,7 @@ fn tiff_ico_y_qoi_se_reconstruyen() {
     }
 }
 
-/// CA-I4: AVIF se decodifica con sus colores (con margen por la compresión).
+/// AVIF se decodifica con sus colores (con margen por la compresión).
 #[test]
 fn avif_se_reconstruye_con_sus_colores() {
     let (ancho, alto, rgba) = pixeles(procesar(
@@ -79,7 +79,7 @@ fn avif_se_reconstruye_con_sus_colores() {
     assert_eq!((izquierda[3], derecha[3]), (255, 255));
 }
 
-/// CA-I2 también en AVIF: el límite se mira en la cabecera.
+/// También en AVIF, el límite de resolución se mira en la cabecera.
 #[test]
 fn avif_por_encima_del_limite_es_alerta() {
     let cfg = ConfiguracionWorker {
@@ -94,7 +94,7 @@ fn avif_por_encima_del_limite_es_alerta() {
     );
 }
 
-/// CA-C1: el contenido real manda; un archivo disfrazado se rechaza.
+/// El contenido real manda; un archivo disfrazado se rechaza.
 #[test]
 fn archivo_disfrazado_se_rechaza() {
     let png = codificar(
@@ -122,7 +122,7 @@ fn archivo_disfrazado_se_rechaza() {
     assert!(matches!(r, RespuestaWorker::ErrorTarea { .. }), "{r:?}");
 }
 
-/// CA-I4: los tipos MIME nuevos se reconocen.
+/// Los tipos MIME nuevos se reconocen.
 #[test]
 fn tipos_mime_nuevos() {
     for (mime, formato) in [
@@ -136,7 +136,7 @@ fn tipos_mime_nuevos() {
     }
 }
 
-/// CA-C1 sin depender del decodificador: la firma se comprueba antes.
+/// Sin depender del decodificador: la firma se comprueba antes.
 #[test]
 fn firma_debe_coincidir_con_el_formato_declarado() {
     use wodw::worker::imagen::firma_coincide;

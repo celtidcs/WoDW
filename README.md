@@ -54,8 +54,9 @@ cierra la aplicación. Si dejas el ratón quieto sobre él, una viñeta te avisa
 
 WoDW navega por Tor sin que tengas que instalar Tor: lo lleva dentro, gracias a `arti-client`, la
 implementación en Rust del propio Proyecto Tor. No abre puertos en tu equipo y nunca pregunta al
-DNS del sistema. Cada pestaña sale por sus propios circuitos, así que un sitio no puede relacionar
-lo que haces en dos pestañas distintas. Para buscar trae cinco buscadores, cada uno con su
+DNS del sistema. Como Tor Browser, cada sitio tiene sus propios circuitos, así que un sitio no puede
+relacionar lo que haces en él con lo que haces en otro, y ante las webs se presenta con las mismas
+cabeceras que Tor Browser. Para buscar trae cinco buscadores, cada uno con su
 fiabilidad a la vista: Ahmia, DuckDuckGo Onion, OnionLand y VormWeb, cuyas direcciones confirma una
 fuente oficial, y Tor66, que no está verificado y lo indica. El botón «Accesos» lleva con un clic a
 directorios que dicen qué sitios son auténticos, como dark.fail y tor.taxi. Puedes añadir los tuyos,
@@ -81,8 +82,8 @@ brusco deja volcados de memoria en el disco.
 Si lo necesitas, puedes activar un registro de la sesión: tú eliges si apunta solo lo relacionado
 con la seguridad o todo, y si se guarda solo o cuando lo pides, y cada opción te explica sus
 consecuencias. Al abrirse, WoDW consulta GitHub a través de Tor y te avisa si hay una versión nueva,
-sin descargar nunca nada. Con puentes obfs4 o Snowflake puedes ocultar a tu proveedor de internet
-que usas Tor. Y es portable: no necesita instalación.
+sin descargar nunca nada. Trae de serie puentes obfs4 y Snowflake con los
+que ocultar a tu proveedor de internet que usas Tor. Y es portable: no necesita instalación.
 
 ## Cómo lo hace
 
@@ -132,15 +133,28 @@ puede protegerte de eso. El resto de limitaciones técnicas conocidas están en
 
 En [Releases](https://github.com/celtidcs/WoDW/releases) hay dos descargas:
 
-- **Windows** (10 u 11, 64 bits): `wodw-0.2.1-windows-x86_64.zip`. Descomprímelo y abre `wodw.exe`;
+- **Windows** (10 u 11, 64 bits): `wodw-0.3.0-windows-x86_64.zip`. Descomprímelo y abre `wodw.exe`;
   no se instala. Dentro van dos ejecutables, `wodw.exe` y `wodw-worker.exe` (el proceso aislado que
-  abre cada página): tienen que estar juntos en la misma carpeta.
-- **Linux** (64 bits): `wodw-0.2.1-linux-x86_64.tar.gz`. Descomprímelo y ejecuta `./wodw`. Necesita
-  glibc 2.39 o posterior, OpenSSL 3 y la biblioteca de sonido ALSA (`libasound2`), es decir,
-  Debian 13, Ubuntu 24.04, Tails 7 o más recientes. En distribuciones más antiguas, compílalo tú
-  (abajo se explica cómo).
+  abre cada página), que tienen que estar juntos en la misma carpeta, y `transportes/` con `lyrebird`
+  para los puentes.
+- **Linux** (64 bits): `wodw-0.3.0-linux-x86_64.tar.gz`. Descomprímelo y ejecuta `./wodw`. Necesita
+  glibc 2.39 o posterior, OpenSSL 3, la biblioteca de sonido ALSA (`libasound2`) y las de ventana
+  `libxcursor1`, `libxkbcommon-x11-0` y `libxcb-xkb1` (en un escritorio suelen venir ya
+  instaladas), es decir, Debian 13, Ubuntu 24.04, Tails 7 o más recientes. En distribuciones más
+  antiguas, compílalo tú (abajo se explica cómo).
 
-`SHA256SUMS.txt` trae las huellas de cada archivo para comprobar que la descarga está íntegra.
+`SHA256SUMS.txt` trae las huellas de cada archivo, y `SHA256SUMS.txt.sig` es su firma. Comprobar
+las dos cosas te asegura que la descarga es la auténtica y que nadie la ha cambiado por el camino. La
+firma se hace con una clave que solo tiene el responsable del proyecto; su parte pública está en
+[`firma/`](firma/LEEME.md) y su huella es `SHA256:cgzB9ISXFk9ZzzM1pOJUOUs1db24Wjg8JpEklFgEiw0`. Con
+los archivos descargados y `firma/allowed_signers` en la misma carpeta, en Windows o en Linux:
+
+```bash
+ssh-keygen -Y verify -f allowed_signers -I publicaciones@wodw -n file -s SHA256SUMS.txt.sig < SHA256SUMS.txt
+```
+
+Si responde `Good "file" signature`, la lista de huellas es auténtica; después comprueba que tus
+archivos coinciden con ella (`sha256sum -c SHA256SUMS.txt` en Linux, `Get-FileHash` en Windows).
 
 La barra de abajo te dirá cuándo está conectado a Tor. Cómo navegar, qué hace sola y cómo
 configurarla está en el [manual de uso](documentacion/manual-de-uso.md). Para ajustar algo, copia
@@ -183,12 +197,12 @@ scripts que preparan el entorno en Windows y en Linux.
 
 ## Estado del proyecto
 
-Versión **0.2.1**. Comprueba que las direcciones `.onion` estén bien escritas, indica la fiabilidad de
-cada buscador, añade accesos directos y, en Windows, ya no abre una terminal. La 0.2.0 fue la primera
-que reproduce audio y vídeo, y corrigió un fallo de seguridad importante de la 0.1.0: en Windows, el botón del pánico dejaba en el disco una copia de la memoria
-de la sesión (en los [defectos conocidos](documentacion/defectos-conocidos.md) se explica cómo
-borrarla). Probada en Windows 11 y en Linux (Debian 13), también navegando de verdad por servicios
-onion. En Tails todavía no se ha probado.
+Versión **0.3.0**. Un circuito de Tor por sitio, las mismas cabeceras que Tor Browser 16.0,
+puentes obfs4 y Snowflake de serie y publicaciones firmadas. La 0.2.1 separó el proceso aislado en
+su propio ejecutable, y la 0.2.0 fue la primera que reproduce audio y vídeo; en los
+[defectos conocidos](documentacion/defectos-conocidos.md) se explica el fallo de seguridad de la
+0.1.0 y cómo limpiar su rastro. Probada en Windows 11 y en Linux (Debian 13), también navegando de
+verdad por servicios onion. En Tails todavía no se ha probado.
 
 Hay un detalle temporal: Arti 0.47 se bloquea al arrancar en Windows por un fallo en una de sus
 dependencias, ya reportado a sus desarrolladores. Mientras lo corrigen, WoDW incluye una copia
@@ -214,8 +228,8 @@ La copia de `saturating-time` incluida en `parches/` conserva su licencia origin
 Apache-2.0), compatible con la GPL. Las fuentes de `recursos/fuentes/` conservan las suyas (SIL Open
 Font License 1.1 y Apache-2.0), cuyos textos van junto a ellas.
 
-El vídeo H.264 se decodifica con OpenH264 de Cisco, compilado desde su código fuente (licencia
-BSD-2). H.264 está sujeto a patentes en algunos países; la licencia de patentes que Cisco cubre se
-aplica solo a los binarios que distribuye la propia Cisco, no a este decodificador compilado aquí.
+El vídeo H.264 se decodifica con `rusty_h264` (licencia BSD-2-Clause, Mata Network, copia en
+`parches/` con su `LICENSE`). H.264 está sujeto a patentes en algunos países; quien use o distribuya
+este software es responsable de cumplir la legislación de patentes que resulte aplicable.
 
 Se entrega **sin ninguna garantía**, como dice la licencia.

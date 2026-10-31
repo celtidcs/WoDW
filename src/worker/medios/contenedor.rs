@@ -1,5 +1,5 @@
-//! Identificación de contenedores por su firma (CA-C1) y revisión estructural
-//! propia antes de decodificar (CA-C5).
+//! Identificación de contenedores por su firma y revisión estructural
+//! propia antes de decodificar.
 //!
 //! La revisión no interpreta el contenido: solo comprueba que las partes del
 //! archivo declaran tamaños coherentes, no se pisan, no se salen del archivo

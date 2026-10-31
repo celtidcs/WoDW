@@ -1,9 +1,10 @@
 //! Pista de vídeo de un contenedor ya identificado y revisado: lee muestras,
-//! las decodifica y reconstruye cada fotograma como píxeles RGBA nuevos
-//! (CA-V2). Del archivo original solo salen esos píxeles y su instante.
+//! las decodifica y reconstruye cada fotograma como píxeles RGBA nuevos.
+//! Del archivo original solo salen esos píxeles y su instante.
 //!
-//! - MP4 (`mp4`, con `re_mp4`): H.264 con OpenH264 (`h264`; C de Cisco,
-//!   solo aquí, dentro del Worker confinado y sin red) o AV1 con `re_rav1d`.
+//! - MP4 (`mp4`, con `re_mp4`): H.264 con nuestra copia corregida de
+//!   `rusty_h264` (`h264`, Rust sin `unsafe`, ordenada a presentación por
+//!   `reordenacion_h264`) o AV1 con `re_rav1d`.
 //! - WebM (`matroska`, con `matroska-demuxer`): AV1 con `re_rav1d`.
 //!
 //! Las dimensiones declaradas por el contenedor se comprueban contra el
@@ -12,6 +13,7 @@
 mod h264;
 mod matroska;
 mod mp4;
+mod reordenacion_h264;
 
 use super::contenedor::Contenedor;
 use crate::configuracion::ConfiguracionWorker;

@@ -1,7 +1,7 @@
 //! Barreras de la reproducción en el Maestro: nada suena solo y todo se
-//! detiene al navegar, purgar, recibir un incidente o pulsar el pánico
-//! (CA-A4); la tarea productora valida cada bloque y trata lo hostil como
-//! incidente (CA-A5). Sin red, sin procesos y sin tarjeta de sonido.
+//! detiene al navegar, purgar, recibir un incidente o pulsar el pánico;
+//! la tarea productora valida cada bloque y trata lo hostil como
+//! incidente. Sin red, sin procesos y sin tarjeta de sonido.
 
 use wodw::configuracion::{ConfiguracionReproduccion, ConfiguracionWodw, ConfiguracionWorker};
 use wodw::error::{ErrorApp, Resultado};

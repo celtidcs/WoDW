@@ -2,11 +2,11 @@
 //! los decodifica a muestras `f32` intercaladas.
 //!
 //! Desmultiplexado y decodificación con `symphonia` (Rust, sin `unsafe`); Opus
-//! con `opus-decoder` (Rust, sin `unsafe`). Se instancia el lector del
+//! con `copus_decoder` (Rust, sin `unsafe`). Se instancia el lector del
 //! contenedor concreto, nunca un detector genérico que pruebe todos.
 
 use super::contenedor::Contenedor;
-use opus_decoder::OpusDecoder;
+use copus_decoder::OpusDecoder;
 use std::io::Cursor;
 use std::sync::Arc;
 use symphonia::core::codecs::audio::well_known::CODEC_ID_OPUS;

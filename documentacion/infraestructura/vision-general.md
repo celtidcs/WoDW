@@ -3,7 +3,10 @@
 ## Componentes
 - **Locales**: dos ejecutables en la misma carpeta: `wodw` (`wodw.exe`), con la interfaz y el
   cliente Tor (Arti), y `wodw-worker` (`wodw-worker.exe`), el proceso aislado que abre cada recurso,
-  sin nada de interfaz. Opcionalmente, `wodw.toml` junto al ejecutable y, si se usan puentes,
+  sin nada de interfaz. En la carpeta `transportes/`, `lyrebird` (obfs4 y Snowflake), del Expert
+  Bundle oficial de Tor Project, para los puentes integrados.
+- **Firma de las publicaciones**: `firma/` con la clave pública SSH ed25519 y `allowed_signers`; la
+  clave privada la guarda el responsable del proyecto, fuera del repositorio. Opcionalmente, `wodw.toml` junto al ejecutable y, si se usan puentes,
   los binarios de transporte (`lyrebird`, `snowflake-client`).
 - **Datos locales de Arti**: estado y caché de directorio en los directorios predeterminados de
   Arti o en `[tor] ruta_estado` / `ruta_cache`.
