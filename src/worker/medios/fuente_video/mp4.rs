@@ -148,7 +148,10 @@ impl FuenteMp4 {
             DecodificadorMp4::H264 {
                 decodificador,
                 marcas,
-            } => fotogramas_h264(&decodificador.vaciar(), marcas, &self.cfg),
+            } => {
+                let imagenes = decodificador.vaciar(&self.cfg)?;
+                fotogramas_h264(&imagenes, marcas, &self.cfg)
+            }
             DecodificadorMp4::Av1(d) => fotogramas_av1(d.terminar()?, &self.cfg),
         }
     }
@@ -160,7 +163,7 @@ impl FuenteMp4 {
 /// # Errors
 /// Descripción si una imagen no se puede reconstruir.
 fn fotogramas_h264(
-    imagenes: &[rusty_h264_common::YuvFrame],
+    imagenes: &[crust_h264_video_decoder::DecodedFrame],
     marcas: &mut BinaryHeap<Reverse<u64>>,
     cfg: &ConfiguracionWorker,
 ) -> Result<Vec<FotogramaVideo>, String> {

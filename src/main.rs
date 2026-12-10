@@ -29,6 +29,9 @@ fn main() -> ExitCode {
     // Antes de crear hilos y de abrir la ventana (ver el módulo).
     desactivar_caches_de_sombreadores();
     let argumentos: Vec<String> = std::env::args().collect();
+    if wodw::inspeccion::pedida(&argumentos) {
+        return wodw::inspeccion::ejecutar(&argumentos);
+    }
     let resultado = ejecutar_maestro(&argumentos);
     // Cierre normal: se borra el perfil vacío del AppContainer de los Workers.
     #[cfg(windows)]
@@ -64,6 +67,8 @@ fn ejecutar_maestro(argumentos: &[String]) -> Result<(), String> {
     let maestro = std::env::current_exe().map_err(|e| e.to_string())?;
     let ejecutable = localizar_worker(&maestro).map_err(|e| e.to_string())?;
     let opciones = ui::crear_opciones_nativas_seguras(&cfg.interfaz, &textos::titulo_ventana());
+    #[cfg(target_os = "linux")]
+    ui::requisitos_linux::comprobar_bibliotecas_ventana()?;
     eframe::run_native(
         &textos::titulo_ventana(),
         opciones,

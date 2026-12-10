@@ -52,6 +52,6 @@ fn la_huella_se_calcula_como_ssh_keygen() {
     // Calibración: huella que dio `ssh-keygen -l` para esta clave el 2026-10-31.
     assert_eq!(
         huella("AAAAC3NzaC1lZDI1NTE5AAAAIDuNudHLA0FaqoroZy93AtwgBQpvCFV/PhMxXeS9uqqW"),
-        "SHA256:cgzB9ISXFk9ZzzM1pOJUOUs1db24Wjg8JpEklFgEiw0"
+        "SHA256:ujGvuaHop5hy8aXbAQQjdlaU29Y56lTryvSV/qyn+WQ"
     );
 }

@@ -146,7 +146,7 @@ En [Releases](https://github.com/celtidcs/WoDW/releases) hay dos descargas:
 `SHA256SUMS.txt` trae las huellas de cada archivo, y `SHA256SUMS.txt.sig` es su firma. Comprobar
 las dos cosas te asegura que la descarga es la auténtica y que nadie la ha cambiado por el camino. La
 firma se hace con una clave que solo tiene el responsable del proyecto; su parte pública está en
-[`firma/`](firma/LEEME.md) y su huella es `SHA256:cgzB9ISXFk9ZzzM1pOJUOUs1db24Wjg8JpEklFgEiw0`. Con
+[`firma/`](firma/LEEME.md) y su huella es `SHA256:ujGvuaHop5hy8aXbAQQjdlaU29Y56lTryvSV/qyn+WQ`. Con
 los archivos descargados y `firma/allowed_signers` en la misma carpeta, en Windows o en Linux:
 
 ```bash

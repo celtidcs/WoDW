@@ -10,9 +10,11 @@
 )]
 
 pub mod audit_checks;
+pub mod aviso_de_version;
 pub mod configuracion;
 pub mod error;
 pub mod ids;
+pub mod inspeccion;
 pub mod ipc;
 pub mod maestro;
 pub mod registro;

@@ -1,0 +1,28 @@
+[package]
+name = "copus_decoder"
+version = "0.3.0"
+edition = "2024"
+rust-version = "1.85"
+authors = ["celtidcs <261796974+celtidcs@users.noreply.github.com>"]
+description = "Decodificador Opus en Rust puro (sin unsafe ni FFI), conforme a RFC 8251 y alineado con libopus 1.6.1."
+license = "GPL-3.0-or-later"
+repository = "https://github.com/celtidcs/copus_decoder"
+readme = "README.md"
+keywords = ["opus", "audio", "codec", "decoder", "rfc8251"]
+categories = ["multimedia::audio"]
+# Se usa por ruta desde los programas que la necesitan; no se sube a crates.io.
+publish = false
+
+[lib]
+name = "copus_decoder"
+path = "src/lib.rs"
+
+[dependencies]
+thiserror = "2.0.18"
+
+# La integración de referencia, la que copian los programas que usan la biblioteca. Con
+# test = true, cargo test ejecuta también sus pruebas, así que la plantilla no puede quedarse
+# atrás.
+[[example]]
+name = "integracion_de_referencia"
+test = true

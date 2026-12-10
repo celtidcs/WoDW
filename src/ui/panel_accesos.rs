@@ -5,6 +5,10 @@ use crate::configuracion::{AccesoDirecto, Fiabilidad};
 use crate::ui::textos;
 use egui::{RichText, Ui};
 
+/// Posición inicial del panel flotante, debajo de la barra de pestañas y navegación.
+const POSICION_INICIAL_X: f32 = 16.0;
+const POSICION_INICIAL_Y: f32 = 72.0;
+
 /// Panel flotante de accesos directos.
 #[derive(Debug, Default)]
 pub struct PanelAccesos {
@@ -21,6 +25,8 @@ impl PanelAccesos {
         egui::Window::new(textos::TITULO_ACCESOS)
             .open(&mut abierto)
             .collapsible(false)
+            .order(egui::Order::Foreground)
+            .default_pos(egui::pos2(POSICION_INICIAL_X, POSICION_INICIAL_Y))
             .show(ctx, |ui| pulsado = contenido(ui, accesos));
         self.abierto = abierto && pulsado.is_none();
         pulsado

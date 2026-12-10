@@ -1,5 +1,25 @@
 # Historial de cambios: WoDW (Waves on Dark Web)
 
+## Versión 0.4.0
+
+Esta versión actualiza la base de seguridad y Tor de WoDW, retira todos los parches locales temporales y consolida el decodificado de audio y vídeo con las versiones `0.3.0` de nuestras bibliotecas en Rust puro.
+
+### Tor más reciente y menos superficie de ataque
+
+- **Arti 0.49 sin parches locales:** la corrección del bloqueo al arrancar Tor en Windows ya forma parte de la distribución oficial (`saturating-time` 0.6.0), por lo que se retira el parche temporal de versiones anteriores.
+- **Actualización de seguridad de dependencias:** se corrigen los avisos de seguridad en el análisis de JSON (`serde_json`), direcciones (`url`), base de datos embebida (`rusqlite`/SQLite), criptografía de curvas (`curve25519-dalek`) y llamadas del sistema en Linux (`rustix`), además de sustituir paquetes retirados en crates.io (`serde` 1.0.230 y transitivas).
+- **Aviso de nueva versión unificado sobre Tor:** la comprobación de nuevas versiones de WoDW en GitHub se apoya ahora en la biblioteca común `aviso-version-github`, manteniendo intacto el aislamiento de anonimato: la consulta viaja siempre por un circuito Tor dedicado y nunca sale a internet fuera de Tor.
+
+### Audio y vídeo en Rust puro mejorados
+
+- **Opus (`copus_decoder` 0.3.0):** mayor fidelidad frente a `libopus` 1.6.1, recorte suave en coma flotante, ocultación de pérdidas y dimensionado dinámico del búfer.
+- **Vídeo H.264 (`crust-h264-video-decoder` 0.3.0):** sustituye a la copia anterior con soporte completo de formatos de croma, profundidades de 8 y 10 bits y decodificación más robusta en Rust sin `unsafe`.
+
+### Mejor experiencia en Linux e inspección sin ventana
+
+- **Arranque claro en Linux:** si faltan bibliotecas gráficas de X11/XKB (`libxkbcommon-x11-0`, `libxcb-xkb1` o `libxcursor1`), WoDW muestra un mensaje claro indicando qué instalar en lugar de cerrarse con un error interno.
+- **Modo de inspección sin ventana:** añadido `--inspeccion --carpeta <ruta>` para probar y auditar la interfaz gráfica de forma confinada, sin abrir ventana ni conectarse a la red.
+
 ## Versión 0.3.0
 
 Esta versión va de no dejar rastro y de ponérselo más difícil a quien quiera atacarte. Es la más

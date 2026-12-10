@@ -39,8 +39,9 @@ En sistemas Linux con enlazadores GNU `ld` o `lld`:
 - Se remapean las rutas del proyecto, dependencias y target con `--remap-path-prefix`.
 - Se normaliza el identificador de compilación con `-C link-arg=-Wl,--build-id=none`.
 
-### 2.6 Aislamiento de Código Versionado
+### 2.6 Aislamiento de Código Versionado y Finales de Línea (CRLF/LF)
 Para evitar que archivos locales no rastreados o cachés alteren el binario, el procedimiento de doble compilación exporta exclusivamente los archivos versionados mediante `git archive HEAD`.
+- **Finales de línea (CRLF/LF):** en Windows, si Git tiene `core.autocrlf = true`, los archivos de texto extraídos al árbol de trabajo pueden convertirse a CRLF, lo que altera las constantes embebidas con `include_str!` / `include_bytes!` y cambia el SHA-256 final del ejecutable respecto a un árbol en LF. Para reproducir los binarios publicados byte a byte, `.gitattributes` fija finales de línea LF y las copias de exportación deben hacerse con `git -c core.autocrlf=false archive`.
 
 ## 3. Herramientas Canónicas Versionadas
 

@@ -83,7 +83,7 @@ fn imitacion_ctrl_c_en_fotograma() {
     s1.drop_without_applying_deltas();
 
     // Solicitamos el foco para la barra de navegación
-    let id_barra = egui::Id::new("barra_direcciones");
+    let id_barra = egui::Id::unique("barra_direcciones");
     ctx.memory_mut(|m| m.request_focus(id_barra));
 
     // Fotograma 2: Introducimos texto y seleccionamos todo con Ctrl+A

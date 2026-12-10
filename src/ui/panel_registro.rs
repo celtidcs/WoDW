@@ -47,10 +47,16 @@ impl PanelRegistro {
 
     /// Dibuja el panel si está abierto.
     pub fn mostrar(&mut self, ctx: &egui::Context, registro: &mut RegistroSesion) {
+        /// Posición inicial del panel flotante, debajo de la barra de pestañas y navegación.
+        const POSICION_INICIAL_X: f32 = 48.0;
+        const POSICION_INICIAL_Y: f32 = 72.0;
+
         let mut abierto = self.abierto;
         egui::Window::new(textos::TITULO_REGISTRO)
             .open(&mut abierto)
             .collapsible(false)
+            .order(egui::Order::Foreground)
+            .default_pos(egui::pos2(POSICION_INICIAL_X, POSICION_INICIAL_Y))
             .show(ctx, |ui| self.contenido(ui, registro));
         self.abierto = abierto;
     }

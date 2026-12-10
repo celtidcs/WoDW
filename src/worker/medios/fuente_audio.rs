@@ -2,11 +2,12 @@
 //! los decodifica a muestras `f32` intercaladas.
 //!
 //! Desmultiplexado y decodificación con `symphonia` (Rust, sin `unsafe`); Opus
-//! con `copus_decoder` (Rust, sin `unsafe`). Se instancia el lector del
-//! contenedor concreto, nunca un detector genérico que pruebe todos.
+//! a través del módulo único `decodificacion_opus` (sobre `copus_decoder`, Rust
+//! sin `unsafe`). Se instancia el lector del contenedor concreto, nunca un
+//! detector genérico que pruebe todos.
 
 use super::contenedor::Contenedor;
-use copus_decoder::OpusDecoder;
+use super::decodificacion_opus::DecodificadorOpus;
 use std::io::Cursor;
 use std::sync::Arc;
 use symphonia::core::codecs::audio::well_known::CODEC_ID_OPUS;
@@ -21,15 +22,13 @@ use symphonia::default::formats::{
 
 /// Frecuencia a la que se decodifica Opus (la nativa del códec).
 const FRECUENCIA_OPUS: u32 = 48_000;
-/// Muestras máximas por canal de un paquete Opus (120 ms a 48 kHz).
-const MAX_MUESTRAS_OPUS: usize = 5_760;
 /// Paquetes dañados seguidos tolerados antes de dar el flujo por inválido.
 const MAX_ERRORES_SEGUIDOS: u32 = 16;
 
 /// Decodificador de la pista.
 enum Decodificador {
     Symphonia(Box<dyn AudioDecoder>),
-    Opus(Box<OpusDecoder>),
+    Opus(Box<DecodificadorOpus>),
 }
 
 /// Pista de audio abierta.
@@ -100,8 +99,8 @@ fn duracion(muestras: Option<u64>, frecuencia: Option<u32>) -> Option<u64> {
 fn decodificador_para(p: &AudioCodecParameters) -> Result<(Decodificador, u32, usize), String> {
     let canales = p.channels.as_ref().map_or(0, |c| c.count());
     if p.codec == CODEC_ID_OPUS {
-        let decodificador = OpusDecoder::new(FRECUENCIA_OPUS, canales)
-            .map_err(|e| format!("Opus de {canales} canales no admitido: {e:?}"))?;
+        let decodificador = DecodificadorOpus::nuevo(FRECUENCIA_OPUS, canales)
+            .map_err(|e| format!("Opus de {canales} canales no admitido: {e}"))?;
         return Ok((
             Decodificador::Opus(Box::new(decodificador)),
             FRECUENCIA_OPUS,
@@ -156,11 +155,10 @@ impl FuenteAudio {
                 bufer.copy_to_vec_interleaved(&mut self.muestras);
             }
             Decodificador::Opus(d) => {
-                self.muestras.resize(MAX_MUESTRAS_OPUS * self.canales, 0.0);
-                let por_canal = d
-                    .decode_float(&paquete.data, &mut self.muestras, false)
-                    .map_err(|e| format!("{e:?}"))?;
-                self.muestras.truncate(por_canal * self.canales);
+                let pcm = d
+                    .decodificar_f32(&paquete.data, false, false)
+                    .map_err(|e| e.to_string())?;
+                self.muestras.extend_from_slice(pcm);
             }
         }
         Ok(())

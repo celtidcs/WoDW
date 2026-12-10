@@ -8,6 +8,7 @@
 
 pub mod cadena_audio;
 pub mod contenedor;
+pub mod decodificacion_opus;
 pub mod fuente_audio;
 pub mod fuente_video;
 

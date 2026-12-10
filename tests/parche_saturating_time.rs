@@ -1,6 +1,7 @@
-//! Barrera del parche temporal de `saturating-time` (fallo de Arti en Windows, Arti #2678 y
-//! #2726). Sin el parche, en Windows estas operaciones no terminan nunca y Tor no arranca.
-//! En Linux el fallo no existe y la barrera pasa también sin el parche.
+//! Barrera de `saturating-time` (fallo histórico de Arti en Windows, Arti #2678 y #2726,
+//! corregido desde `saturating-time` 0.6.0 / Arti 0.48+). Si una actualización futura reintroduce
+//! el bucle infinito, en Windows estas operaciones no terminan nunca y Tor no arranca.
+//! En Linux el fallo no existe y la barrera pasa también.
 
 use saturating_time::SaturatingTime;
 use std::sync::mpsc;
@@ -23,7 +24,7 @@ fn termina_a_tiempo(operacion: fn() -> SystemTime) -> bool {
 fn restar_tiempo_termina() {
     assert!(
         termina_a_tiempo(|| SystemTime::now().saturating_sub(Duration::from_secs(1))),
-        "saturating_sub no termina: falta el parche de parches/saturating-time"
+        "saturating_sub no termina: regresión en saturating-time (Arti #2678/#2726)"
     );
 }
 
@@ -31,6 +32,6 @@ fn restar_tiempo_termina() {
 fn sumar_tiempo_termina() {
     assert!(
         termina_a_tiempo(|| SystemTime::now().saturating_add(Duration::from_secs(1))),
-        "saturating_add no termina: falta el parche de parches/saturating-time"
+        "saturating_add no termina: regresión en saturating-time (Arti #2678/#2726)"
     );
 }

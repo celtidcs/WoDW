@@ -119,7 +119,7 @@ impl VentanaPrincipal {
                 [ui.available_width(), ui.spacing().interact_size.y],
                 egui::TextEdit::singleline(self.estado.barra_mut())
                     .hint_text(textos::PISTA_BARRA)
-                    .id(egui::Id::new("barra_direcciones")),
+                    .id(egui::Id::unique("barra_direcciones")),
             );
             let enter = campo.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             if enter || ir {
@@ -233,10 +233,6 @@ impl VentanaPrincipal {
         self.anotar_eventos_ids(&resumen);
         self.anotar_bloqueo_memoria();
         self.anotar_hibernacion();
-        self.panel_registro.mostrar(&ctx, &mut self.registro);
-        if let Some(url) = self.panel_accesos.mostrar(&ctx, &self.cfg.accesos.lista) {
-            self.ir_a(&url);
-        }
         egui::Panel::top("panel_superior").show(ui, |ui| {
             ui.horizontal(|ui| self.fila_pestanas(ui));
             ui.separator();
@@ -249,6 +245,10 @@ impl VentanaPrincipal {
                 .show(ui, |ui| self.panel_derecho(ui, &resumen));
         }
         egui::CentralPanel::default().show(ui, |ui| self.panel_central(ui));
+        self.panel_registro.mostrar(&ctx, &mut self.registro);
+        if let Some(url) = self.panel_accesos.mostrar(&ctx, &self.cfg.accesos.lista) {
+            self.ir_a(&url);
+        }
 
         // Inspección y purga efímera del portapapeles al final del fotograma,
         // tras la ejecución de todos los widgets (captura comandos CopyText emitidos en este fotograma).

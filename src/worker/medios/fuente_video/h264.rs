@@ -1,21 +1,21 @@
-//! H.264 con nuestra copia corregida de `rusty_h264` (Rust sin `unsafe`, en `parches/`):
-//! preparación del decodificador a partir de la configuración `avcC` del MP4, paso de las
-//! muestras a Annex B, reordenación a orden de presentación y reconstrucción de cada fotograma a
+//! H.264 sobre el módulo único [`super::decodificacion_h264`] (`crust-h264-video-decoder` v0.3.0,
+//! Rust sin `unsafe`): preparación a partir de la configuración `avcC` del MP4, paso de las
+//! muestras a Annex B, comprobación de límites de resolución y reconstrucción de cada fotograma a
 //! RGBA.
 
-use super::reordenacion_h264::OrdenPresentacionH264;
+use super::decodificacion_h264::{dimensiones_sps, DecodificadorUnidadH264};
 use super::{exigir_limite, RechazoVideo};
 use crate::configuracion::ConfiguracionWorker;
 use crate::ipc::mensajes::FotogramaVideo;
 use crate::worker::yuv::{self, FotogramaYuv, Matriz, Plano, Submuestreo};
-use rusty_h264_common::nal::{emulation_unprevent, split_annex_b};
-use rusty_h264_common::{NalUnitType, YuvFrame};
-use rusty_h264_decoder::Sps;
+use crust_h264_video_decoder::{ChromaFormat, DecodedFrame};
 
 /// Prefijo de inicio de unidad NAL en formato Annex B.
 const INICIO_NAL: [u8; 4] = [0, 0, 0, 1];
 /// Altura a partir de la cual se asume la matriz de color de alta definición.
 const ALTO_ALTA_DEFINICION: usize = 720;
+/// Profundidad de destino en bits por muestra para la reconstrucción RGBA.
+const PROFUNDIDAD_RGBA_BITS: u8 = 8;
 /// Posición en `avcC` de `AVCLevelIndication`, el `level_idc` del SPS (ISO/IEC 14496-15).
 const AVCC_NIVEL: usize = 3;
 /// Posición en `avcC` del byte con el tamaño del prefijo de longitud de NAL
@@ -25,34 +25,31 @@ const AVCC_TAMANO_PREFIJO: usize = 4;
 const AVCC_MASCARA_TAMANO_PREFIJO: u8 = 0b11;
 /// Posición en `avcC` del número de conjuntos SPS, al que siguen los PPS.
 const AVCC_INICIO_CONJUNTOS: usize = 5;
-/// Bits del número de SPS (los tres altos están reservados); el número de PPS
-/// ocupa el byte entero.
+/// Bits del número de SPS (los tres altos están reservados); el número de PPS ocupa el byte
+/// entero.
 const AVCC_MASCARAS_CUENTA: [u8; 2] = [0x1F, u8::MAX];
 /// Bytes del tamaño que precede a cada conjunto de parámetros.
 const AVCC_BYTES_LARGO_CONJUNTO: usize = 2;
 
-/// Decodificador H.264 de una pista: entrega las imágenes en orden de presentación.
+/// Decodificador H.264 de una pista MP4: entrega las imágenes en orden de presentación.
 ///
-/// Invariante: retiene como mucho las imágenes del DPB del nivel de la pista (véase
-/// [`OrdenPresentacionH264`]) y ninguna por encima del límite de resolución del Worker: el
-/// tamaño de cada SPS se comprueba antes de entregárselo al decodificador, que reserva sus
-/// imágenes al leerlo.
+/// Invariante: retiene como mucho las imágenes del DPB del nivel de la pista y ninguna por encima
+/// del límite de resolución del Worker: el tamaño de cada SPS se comprueba antes de entregárselo
+/// al decodificador, que reserva sus imágenes al leerlo.
 pub(super) struct DecodificadorH264 {
-    /// Decodificador (en caja: su estado es grande y la pista se mueve entre hilos).
-    decodificador: Box<rusty_h264_decoder::Decoder>,
+    /// Adaptador único de `crust-h264-video-decoder` con reordenación por nivel.
+    decodificador: DecodificadorUnidadH264,
     /// Bytes del prefijo de longitud de cada NAL en las muestras.
     longitud_nal: usize,
     /// Conjuntos de parámetros (SPS/PPS) en Annex B, para la primera muestra.
     cabecera: Option<Vec<u8>>,
-    /// Imágenes pendientes de salir, con la capacidad del nivel declarado en `avcC`.
-    orden: OrdenPresentacionH264<YuvFrame>,
 }
 
 impl DecodificadorH264 {
     /// Prepara el decodificador a partir de la configuración `avcC` del MP4.
     ///
     /// # Errors
-    /// [`RechazoVideo::Invalido`] si la configuración está truncada y
+    /// [`RechazoVideo::Invalido`] si la configuración está truncada o contiene un SPS inválido, y
     /// [`RechazoVideo::ExcedeLimites`] si uno de sus SPS supera el límite de resolución.
     pub(super) fn preparar(avcc: &[u8], cfg: &ConfiguracionWorker) -> Result<Self, RechazoVideo> {
         let invalido = |m: &str| RechazoVideo::Invalido(format!("configuración H.264: {m}"));
@@ -65,15 +62,14 @@ impl DecodificadorH264 {
         let cabecera = conjuntos_de_parametros(avcc).map_err(invalido)?;
         exigir_limite_de_los_sps(&cabecera, cfg)?;
         Ok(Self {
-            decodificador: Box::default(),
+            decodificador: DecodificadorUnidadH264::nuevo(nivel),
             longitud_nal,
             cabecera: Some(cabecera),
-            orden: OrdenPresentacionH264::new(nivel),
         })
     }
 
-    /// Decodifica una muestra (una unidad de acceso) y devuelve las imágenes que ya pueden
-    /// salir, en orden de presentación. Una IDR vacía antes todo lo pendiente.
+    /// Decodifica una muestra (una unidad de acceso) y devuelve las imágenes que ya pueden salir,
+    /// en orden de presentación. Una IDR vacía antes todo lo pendiente.
     ///
     /// # Errors
     /// Descripción si la muestra está dañada o ella o su imagen superan el límite de resolución.
@@ -81,58 +77,56 @@ impl DecodificadorH264 {
         &mut self,
         muestra: &[u8],
         cfg: &ConfiguracionWorker,
-    ) -> Result<Vec<YuvFrame>, String> {
+    ) -> Result<Vec<DecodedFrame>, String> {
         let mut paquete = self.cabecera.take().unwrap_or_default();
         paquete.extend(a_annex_b(muestra, self.longitud_nal)?);
         exigir_limite_de_los_sps(&paquete, cfg).map_err(|rechazo| match rechazo {
             RechazoVideo::Invalido(m) | RechazoVideo::ExcedeLimites(m) => m,
         })?;
-        let mut salida = self
-            .orden
-            .empezar_unidad(rusty_h264_decoder::au_is_idr(&paquete));
-        let Some(imagen) = self
+        let imagenes = self
             .decodificador
-            .decode(&paquete)
-            .map_err(|e| format!("flujo H.264 inválido: {e}"))?
-        else {
-            return Ok(salida);
-        };
-        exigir_resolucion(&imagen, cfg)?;
-        let dims = (imagen.width, imagen.height);
-        salida.extend(self.orden.entrar(
-            imagen,
-            dims,
-            self.decodificador.last_poc(),
-            self.decodificador.last_has_mmco5(),
-        ));
-        Ok(salida)
+            .decodificar_unidad(&paquete)
+            .map_err(|e| format!("flujo H.264 inválido: {e}"))?;
+        for imagen in &imagenes {
+            exigir_resolucion(imagen, cfg)?;
+        }
+        Ok(imagenes)
     }
 
-    /// Las imágenes pendientes, en orden de presentación (fin de pista o nueva IDR).
-    pub(super) fn vaciar(&mut self) -> Vec<YuvFrame> {
-        self.orden.vaciar()
+    /// Termina el flujo y devuelve las imágenes pendientes en orden de presentación.
+    ///
+    /// # Errors
+    /// Descripción si el flujo termina con una imagen incompleta o fuera del límite de resolución.
+    pub(super) fn vaciar(
+        &mut self,
+        cfg: &ConfiguracionWorker,
+    ) -> Result<Vec<DecodedFrame>, String> {
+        let imagenes = self
+            .decodificador
+            .vaciar()
+            .map_err(|e| format!("flujo H.264 inválido al cerrar la pista: {e}"))?;
+        for imagen in &imagenes {
+            exigir_resolucion(imagen, cfg)?;
+        }
+        Ok(imagenes)
     }
 }
 
-/// Rechaza, sin decodificar nada, una unidad de acceso con algún SPS cuyo tamaño visible supere
-/// el límite del Worker: el contenedor puede declarar otro tamaño, pero el que reserva el
-/// decodificador es el del SPS. Un SPS ilegible se deja pasar: el decodificador lo rechazará.
+/// Rechaza, sin decodificar nada, una unidad de acceso con algún SPS inválido o cuyo tamaño
+/// visible supere el límite del Worker: el contenedor puede declarar otro tamaño, pero el que
+/// reserva el decodificador es el del SPS.
 fn exigir_limite_de_los_sps(annex_b: &[u8], cfg: &ConfiguracionWorker) -> Result<(), RechazoVideo> {
     let a_u64 = |lado: usize| u64::try_from(lado).unwrap_or(u64::MAX);
-    split_annex_b(annex_b)
-        .into_iter()
-        .filter(|nal| {
-            nal.first()
-                .is_some_and(|&cabecera| NalUnitType::from_id(cabecera) == NalUnitType::Sps)
-        })
-        .filter_map(|nal| Sps::parse(&emulation_unprevent(&nal[1..])).ok())
-        .try_for_each(|sps| {
-            exigir_limite(a_u64(sps.display_width()), a_u64(sps.display_height()), cfg).map(drop)
-        })
+    let dimensiones = dimensiones_sps(annex_b)
+        .map_err(|e| RechazoVideo::Invalido(format!("SPS H.264 inválido: {e}")))?;
+    for (ancho, alto) in dimensiones {
+        exigir_limite(a_u64(ancho), a_u64(alto), cfg)?;
+    }
+    Ok(())
 }
 
 /// Rechaza una imagen por encima del límite de resolución del Worker.
-fn exigir_resolucion(imagen: &YuvFrame, cfg: &ConfiguracionWorker) -> Result<(), String> {
+fn exigir_resolucion(imagen: &DecodedFrame, cfg: &ConfiguracionWorker) -> Result<(), String> {
     let (a, h) = dimensiones(imagen)?;
     if cfg.admite_resolucion(a, h) {
         Ok(())
@@ -142,10 +136,10 @@ fn exigir_resolucion(imagen: &YuvFrame, cfg: &ConfiguracionWorker) -> Result<(),
 }
 
 /// Ancho y alto de una imagen en el tipo del mensaje de vídeo.
-fn dimensiones(imagen: &YuvFrame) -> Result<(u32, u32), String> {
+fn dimensiones(imagen: &DecodedFrame) -> Result<(u32, u32), String> {
     Ok((
-        u32::try_from(imagen.width).map_err(|_| "ancho")?,
-        u32::try_from(imagen.height).map_err(|_| "alto")?,
+        u32::try_from(imagen.width()).map_err(|_| "ancho")?,
+        u32::try_from(imagen.height()).map_err(|_| "alto")?,
     ))
 }
 
@@ -198,39 +192,168 @@ fn a_annex_b(muestra: &[u8], longitud_nal: usize) -> Result<Vec<u8>, String> {
     Ok(salida)
 }
 
-/// Reconstruye a RGBA una imagen decodificada. Los planos no llevan relleno: el paso de luma es
-/// el ancho y el de croma (4:2:0, ancho siempre par tras el recorte), su mitad.
+/// Traduce el formato de croma de `crust-h264-video-decoder` al submuestreo de [`yuv`].
+fn submuestreo_de(formato: ChromaFormat) -> Submuestreo {
+    match formato {
+        ChromaFormat::Monochrome => Submuestreo::Monocromo,
+        ChromaFormat::Yuv420 => Submuestreo::Medio,
+        ChromaFormat::Yuv422 => Submuestreo::MedioHorizontal,
+        ChromaFormat::Yuv444 => Submuestreo::Completo,
+    }
+}
+
+/// Reduce un plano de 9 a 14 bits por muestra a 8 bits tomando los 8 bits más significativos.
+fn escalar_a_8_bits(plano: &[u16], profundidad: u8) -> Vec<u8> {
+    let desplazamiento = profundidad.saturating_sub(PROFUNDIDAD_RGBA_BITS);
+    plano
+        .iter()
+        .map(|&muestra| u8::try_from(muestra >> desplazamiento).unwrap_or(u8::MAX))
+        .collect()
+}
+
+/// Reconstruye a RGBA una imagen decodificada (8 bits directa o 9–14 bits escalada a 8 bits),
+/// respetando su formato de croma (`Monochrome`, `Yuv420`, `Yuv422`, `Yuv444`) y usando
+/// `chroma_width()` como paso de croma sin suponer 4:2:0.
 ///
 /// # Errors
 /// Descripción si la imagen supera el límite o sus planos no cuadran.
 pub(super) fn a_rgba(
-    imagen: &YuvFrame,
+    imagen: &DecodedFrame,
     marca_ms: u64,
     cfg: &ConfiguracionWorker,
 ) -> Result<FotogramaVideo, String> {
     exigir_resolucion(imagen, cfg)?;
     let (a, h) = dimensiones(imagen)?;
-    let (ancho, alto) = (imagen.width, imagen.height);
-    let plano = |datos, paso| Plano { datos, paso };
-    let paso_croma = ancho / 2;
-    let rgba = yuv::a_rgba(&FotogramaYuv {
-        ancho,
-        alto,
-        y: plano(&imagen.y, ancho),
-        u: plano(&imagen.u, paso_croma),
-        v: plano(&imagen.v, paso_croma),
-        submuestreo: Submuestreo::Medio,
-        matriz: if alto >= ALTO_ALTA_DEFINICION {
-            Matriz::Bt709
-        } else {
-            Matriz::Bt601
-        },
-        rango_completo: false,
-    })?;
+    let rgba = match imagen {
+        DecodedFrame::Bits8(f) => planos_a_rgba(
+            f.width,
+            f.height,
+            f.chroma_format,
+            f.chroma_width(),
+            &f.y,
+            &f.u,
+            &f.v,
+        )?,
+        DecodedFrame::Bits16(f) => {
+            let y = escalar_a_8_bits(&f.y, f.bit_depth_luma);
+            let u = escalar_a_8_bits(&f.u, f.bit_depth_chroma);
+            let v = escalar_a_8_bits(&f.v, f.bit_depth_chroma);
+            planos_a_rgba(
+                f.width,
+                f.height,
+                f.chroma_format,
+                f.chroma_width(),
+                &y,
+                &u,
+                &v,
+            )?
+        }
+    };
     Ok(FotogramaVideo {
         marca_ms,
         ancho: a,
         alto: h,
         rgba,
     })
+}
+
+/// Convierte planos YUV de 8 bits sin relleno a RGBA opaco.
+fn planos_a_rgba(
+    ancho: usize,
+    alto: usize,
+    formato: ChromaFormat,
+    paso_croma: usize,
+    y: &[u8],
+    u: &[u8],
+    v: &[u8],
+) -> Result<Vec<u8>, String> {
+    let plano = |datos, paso| Plano { datos, paso };
+    yuv::a_rgba(&FotogramaYuv {
+        ancho,
+        alto,
+        y: plano(y, ancho),
+        u: plano(u, paso_croma),
+        v: plano(v, paso_croma),
+        submuestreo: submuestreo_de(formato),
+        matriz: if alto >= ALTO_ALTA_DEFINICION {
+            Matriz::Bt709
+        } else {
+            Matriz::Bt601
+        },
+        rango_completo: false,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crust_h264_video_decoder::Frame;
+
+    #[test]
+    fn avcc_extrae_sps_y_pps_en_annex_b_y_rechaza_truncados() {
+        // avcC mínimo: 1 SPS ([0x67, 0x42]) y 1 PPS ([0x68, 0xce, 0x06]).
+        let avcc = [
+            1, 0x42, 0x00, 0x1f, 0xff, // versión, perfil, compat, nivel, lengthSize=4
+            0xe1, 0x00, 0x02, 0x67, 0x42, // 1 SPS de 2 bytes
+            0x01, 0x00, 0x03, 0x68, 0xce, 0x06, // 1 PPS de 3 bytes
+        ];
+        let cabecera = conjuntos_de_parametros(&avcc).expect("avcC válido");
+        assert_eq!(
+            cabecera,
+            vec![0, 0, 0, 1, 0x67, 0x42, 0, 0, 0, 1, 0x68, 0xce, 0x06]
+        );
+        assert!(conjuntos_de_parametros(&avcc[..avcc.len() - 1]).is_err());
+    }
+
+    #[test]
+    fn a_annex_b_convierte_varias_nal_y_rechaza_desbordamientos() {
+        let muestra = [0, 0, 0, 2, 0x65, 0x88, 0, 0, 0, 1, 0x09];
+        assert_eq!(
+            a_annex_b(&muestra, 4).expect("muestra válida"),
+            vec![0, 0, 0, 1, 0x65, 0x88, 0, 0, 0, 1, 0x09]
+        );
+        // Longitud declarada mayor que la muestra.
+        assert!(a_annex_b(&[0, 0, 0, 5, 0x65], 4).is_err());
+        // Prefijo de longitud incompleto.
+        assert!(a_annex_b(&[0, 0], 4).is_err());
+    }
+
+    #[test]
+    fn a_rgba_soporta_todos_los_formatos_de_croma_y_profundidades_de_8_y_10_bits() {
+        let cfg = ConfiguracionWorker::default();
+        for (formato, croma_len) in [
+            (ChromaFormat::Monochrome, 0),
+            (ChromaFormat::Yuv420, 1),
+            (ChromaFormat::Yuv422, 2),
+            (ChromaFormat::Yuv444, 4),
+        ] {
+            let f8 = DecodedFrame::Bits8(Frame {
+                width: 2,
+                height: 2,
+                chroma_format: formato,
+                bit_depth_luma: 8,
+                bit_depth_chroma: 8,
+                y: vec![235; 4],
+                u: vec![128; croma_len],
+                v: vec![128; croma_len],
+            });
+            let out8 = a_rgba(&f8, 42, &cfg).expect("fotograma 8 bits válido");
+            assert_eq!((out8.ancho, out8.alto, out8.marca_ms), (2, 2, 42));
+            assert_eq!(&out8.rgba[..4], &[255, 255, 255, 255]);
+
+            let f10 = DecodedFrame::Bits16(Frame {
+                width: 2,
+                height: 2,
+                chroma_format: formato,
+                bit_depth_luma: 10,
+                bit_depth_chroma: 10,
+                y: vec![235 << 2; 4],
+                u: vec![128 << 2; croma_len],
+                v: vec![128 << 2; croma_len],
+            });
+            let out10 = a_rgba(&f10, 84, &cfg).expect("fotograma 10 bits válido");
+            assert_eq!((out10.ancho, out10.alto, out10.marca_ms), (2, 2, 84));
+            assert_eq!(out10.rgba, out8.rgba);
+        }
+    }
 }

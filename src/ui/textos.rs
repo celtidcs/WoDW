@@ -24,9 +24,9 @@ pub fn pie_estado() -> String {
 /// Texto de pista de la barra de direcciones.
 pub const PISTA_BARRA: &str = "Dirección .onion o términos de búsqueda…";
 /// Botón para volver a la página anterior.
-pub const BOTON_ATRAS: &str = "⏴";
+pub const BOTON_ATRAS: &str = "◀";
 /// Botón para avanzar a la página siguiente.
-pub const BOTON_ADELANTE: &str = "⏵";
+pub const BOTON_ADELANTE: &str = "▶";
 /// Botón para abrir una pestaña.
 pub const BOTON_NUEVA_PESTANA: &str = "+";
 /// Botón para cerrar una pestaña.
@@ -34,7 +34,7 @@ pub const BOTON_CERRAR_PESTANA: &str = "×";
 /// Botón de navegación.
 pub const BOTON_IR: &str = "Ir / Buscar";
 /// Botón del pánico.
-pub const BOTON_PANICO: &str = "⚠ PÁNICO";
+pub const BOTON_PANICO: &str = "! PÁNICO";
 /// Todos los textos de botón: la interfaz debe poder dibujar cada uno de sus caracteres.
 pub const TEXTOS_DE_BOTONES: &[&str] = &[
     BOTON_ATRAS,
@@ -59,13 +59,13 @@ pub const TEXTOS_DE_BOTONES: &[&str] = &[
     BOTON_ABRIR_GEMELA,
 ];
 /// Botón para empezar a reproducir un audio o vídeo.
-pub const BOTON_REPRODUCIR: &str = "⏵ Reproducir";
+pub const BOTON_REPRODUCIR: &str = "▶ Reproducir";
 /// Botón de pausa.
-pub const BOTON_PAUSA: &str = "⏸ Pausa";
+pub const BOTON_PAUSA: &str = "|| Pausa";
 /// Botón para reanudar tras una pausa.
-pub const BOTON_REANUDAR: &str = "⏵ Reanudar";
+pub const BOTON_REANUDAR: &str = "▶ Reanudar";
 /// Botón para detener la reproducción.
-pub const BOTON_PARAR: &str = "⏹ Parar";
+pub const BOTON_PARAR: &str = "■ Parar";
 /// Etiqueta del deslizador de volumen.
 pub const ETIQUETA_VOLUMEN: &str = "Volumen";
 
@@ -102,7 +102,7 @@ pub fn ayuda_panico(pulsaciones_esc: u8) -> String {
     )
 }
 /// Botón de rotación manual.
-pub const BOTON_ROTAR: &str = "🔄 Nuevo circuito para todas las pestañas";
+pub const BOTON_ROTAR: &str = "Nuevo circuito para todas las pestañas";
 /// Estado sin sesión de red (pruebas o fallo de arranque).
 pub const SIN_SESION: &str = "Sin conexión: la sesión de red no está activa.";
 /// Estado tras rotar.
@@ -148,10 +148,10 @@ pub fn aviso_enlace(aviso: &crate::seguridad::enlaces::AvisoEnlace) -> String {
     use crate::seguridad::enlaces::AvisoEnlace;
     match aviso {
         AvisoEnlace::DestinoDistinto { host_real } => {
-            format!("⚠ Engañoso: en realidad lleva a {host_real}")
+            format!("[!] Engañoso: en realidad lleva a {host_real}")
         }
         AvisoEnlace::Punycode { host_real } => {
-            format!("⚠ Nombre internacionalizado que puede imitar a otro: {host_real}")
+            format!("[!] Nombre internacionalizado que puede imitar a otro: {host_real}")
         }
     }
 }
@@ -380,7 +380,7 @@ pub const INTRO_ACCESOS: &str = "Sitios que se abren con un clic en la pestaña 
      fiabilidad de cada uno antes de entrar: «sin verificar» significa que ninguna fuente oficial \
      confirma que la dirección sea la auténtica.";
 /// Marca de los buscadores y accesos sin verificar.
-pub const MARCA_SIN_VERIFICAR: &str = "⚠";
+pub const MARCA_SIN_VERIFICAR: &str = "[!]";
 
 /// Nombre de la fiabilidad tal como se muestra.
 pub fn etiqueta_fiabilidad(fiabilidad: Fiabilidad) -> &'static str {
@@ -445,7 +445,7 @@ pub const BOTON_CONFIRMAR: &str = "Sí, lo entiendo y quiero activarlo";
 /// Cancelar.
 pub const BOTON_CANCELAR: &str = "Cancelar";
 /// Título del aviso de dirección gemela.
-pub const AVISO_GEMELA: &str = "⚠ Esta dirección imita a un sitio verificado";
+pub const AVISO_GEMELA: &str = "[!] Esta dirección imita a un sitio verificado";
 /// Botón que abre la dirección verificada en lugar de la gemela.
 pub const BOTON_ABRIR_VERIFICADA: &str = "Abrir la dirección verificada";
 /// Botón que abre la gemela pese al aviso.
@@ -558,10 +558,10 @@ pub fn etiqueta_severidad(nivel: NivelSeveridad) -> &'static str {
 /// Indicador compacto del IDS en la cabecera.
 pub fn indicador_ids(nivel: NivelSeveridad) -> &'static str {
     match nivel {
-        NivelSeveridad::Informativo => "🛡 IDS: sin incidentes",
-        NivelSeveridad::Medio => "⚠ IDS: aviso",
-        NivelSeveridad::Alto => "🚨 IDS: ataque bloqueado",
-        NivelSeveridad::Critico => "☠ IDS: compromiso",
+        NivelSeveridad::Informativo => "IDS: sin incidentes",
+        NivelSeveridad::Medio => "[!] IDS: aviso",
+        NivelSeveridad::Alto => "[!] IDS: ataque bloqueado",
+        NivelSeveridad::Critico => "[!!] IDS: compromiso",
     }
 }
 

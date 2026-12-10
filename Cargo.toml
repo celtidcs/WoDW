@@ -1,6 +1,6 @@
 [package]
 name = "wodw"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 authors = ["celtidcs"]
 default-run = "wodw"
@@ -23,13 +23,13 @@ path = "src/bin/wodw-worker.rs"
 
 [dependencies]
 tokio = { version = "1.38", features = ["full"] }
-arti-client = { version = "0.47", default-features = false, features = ["tokio", "native-tls", "compression", "onion-service-client", "pt-client", "vanguards"] }
-tor-rtcompat = { version = "0.47", features = ["tokio"] }
-tor-config = "0.47"
-tor-guardmgr = { version = "0.47", features = ["vanguards"] }
+arti-client = { version = "0.49", default-features = false, features = ["tokio", "native-tls", "compression", "onion-service-client", "pt-client", "vanguards"] }
+tor-rtcompat = { version = "0.49", features = ["tokio"] }
+tor-config = "0.49"
+tor-guardmgr = { version = "0.49", features = ["vanguards"] }
 # No se usa directamente: activa SQLite embebido (`bundled`) para la caché de directorio de
 # Arti (tor-dirmgr). Sin ella el binario exige un sqlite3 del sistema y no sería portable.
-rusqlite = { version = "0.40", features = ["bundled"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
 zeroize = { version = "1.8", features = ["derive"] }
 serde = { version = "1.0", features = ["derive"] }
 postcard = { version = "1.1", default-features = false, features = ["use-std"] }
@@ -37,8 +37,8 @@ thiserror = "1.0"
 rand = "0.8"
 tracing = "0.1"
 tracing-subscriber = "0.3"
-egui = "0.36"
-eframe = "0.36"
+egui = "0.37"
+eframe = "0.37"
 raw-window-handle = "0.6"
 toml = "0.8"
 url = "2.5"
@@ -58,16 +58,16 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 avif-parse = "2"
 # Audio: contenedores y códecs en Rust sin `unsafe` (solo los de la lista cerrada de WoDW).
 symphonia = { version = "0.6", default-features = false, features = ["mp3", "vorbis", "flac", "wav", "pcm", "aac", "isomp4", "ogg", "mkv"] }
-# Opus con copus_decoder (GPL-3.0-or-later), la versión corregida y auditada de opus-decoder 0.1.1:
-# sin los registros de depuración que la original escribía en rutas fijas del equipo de su autor, y
-# desde la 0.2.0 más cerca de libopus 1.6.1 (ocultación de pérdidas, transiciones de modo).
-# Fijada a la etiqueta v0.2.1 por su commit exacto.
-copus_decoder = { git = "https://github.com/celtidcs/copus_decoder", rev = "784f021273afebbd57905a406761805dee4f8f4d" }
-# Vídeo: contenedores en Rust; H.264 con nuestra copia corregida de rusty_h264 (BSD-2-Clause,
-# Mata Network), en Rust sin `unsafe` y sin la característica `asm` (que arrastraría
-# rusty_h264-accel); ver parches/rusty_h264-decoder-0.16.0/PARCHE-WODW.md.
-rusty_h264-decoder = { path = "parches/rusty_h264-decoder-0.16.0", default-features = false }
-rusty_h264-common = { path = "parches/rusty_h264-common-0.16.0", default-features = false, features = ["std"] }
+# Opus con copus_decoder v0.3.0 (GPL-3.0-or-later), copia íntegra en bibliotecas/copus_decoder/.
+copus_decoder = { path = "bibliotecas/copus_decoder" }
+# Vídeo H.264 con crust-h264-video-decoder v0.3.0 (BSD-2-Clause, Rust sin `unsafe`), copia íntegra
+# en bibliotecas/crust-h264-video-decoder/ (sin característica `asm`).
+crust-h264-video-decoder = { path = "bibliotecas/crust-h264-video-decoder" }
+crust-h264-common = { path = "bibliotecas/crust-h264-video-decoder/crust-h264-common", default-features = false, features = ["std"] }
+# Inspección sin ventana de la interfaz egui (copia íntegra v0.1.3).
+inspeccion-egui = { path = "bibliotecas/inspeccion-egui" }
+# Aviso de nueva versión en GitHub (copia íntegra v0.3.2; WoDW la ejecuta 100 % por Tor/Arti).
+aviso-version-github = { path = "bibliotecas/aviso-version-github" }
 re_rav1d = { version = "0.1", default-features = false, features = ["bitdepth_8"] }
 unicode-normalization = "0.1"
 cpal = "0.18"
@@ -115,8 +115,8 @@ arboard = { version = "3.6", default-features = false }
 winresource = "0.1"
 
 [dev-dependencies]
-# Solo para la barrera tests/parche_saturating_time.rs (Arti ya la usa como dependencia indirecta).
-saturating-time = "0.5"
+# Solo para la barrera tests/parche_saturating_time.rs (Arti 0.49 usa saturating-time 0.6).
+saturating-time = "0.6"
 # Solo para generar datos comprimidos en tests/barreras_descompresion.rs.
 brotli = "8"
 # Solo para la barrera tests/barreras_firma.rs (huella de la clave pública de firma).
@@ -129,8 +129,3 @@ tokio = { version = "1.38", features = ["test-util"] }
 # Solo para la prueba real del portapapeles en tests/barreras_portapapeles.rs (copiar como otro
 # programa). Ya la trae `arboard`, así que no añade paquetes a Cargo.lock. Licencia BSL-1.0.
 clipboard-win = "5"
-
-# TEMPORAL: corrige el bloqueo de Arti en Windows (Arti #2678 y #2726). Retirar en cuanto Arti
-# publique la corrección; ver parches/saturating-time/PARCHE-WODW.md.
-[patch.crates-io]
-saturating-time = { path = "parches/saturating-time" }

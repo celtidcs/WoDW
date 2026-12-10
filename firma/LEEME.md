@@ -6,7 +6,7 @@ protegida con contraseña. Comprobarla no necesita instalar nada: `ssh-keygen` v
 y 11 y con cualquier Linux.
 
 - `wodw-firma.pub`: la clave pública. Su huella es
-  `SHA256:cgzB9ISXFk9ZzzM1pOJUOUs1db24Wjg8JpEklFgEiw0`.
+  `SHA256:ujGvuaHop5hy8aXbAQQjdlaU29Y56lTryvSV/qyn+WQ`.
 - `allowed_signers`: la misma clave en el formato que usa `ssh-keygen` para verificar.
 
 Para comprobar una descarga, pon en la misma carpeta los archivos descargados, `SHA256SUMS.txt`,

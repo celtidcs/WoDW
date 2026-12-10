@@ -18,7 +18,7 @@ use crate::maestro::navegacion::{FalloNavegacion, ResultadoNavegacion, ServicioN
 use crate::maestro::proceso_worker::ProcesadorSubworker;
 use crate::maestro::red::plan_arranque::{recorrer_plan, FalloIntento, PlanArranque, ViaConexion};
 use crate::maestro::red::ClienteTor;
-use crate::maestro::versiones::{interpretar_ultima_version, VersionNueva};
+use crate::maestro::versiones::VersionNueva;
 use crate::seguridad::{GestorCanarios, HoneypotRam, TrampaMemoria};
 use std::path::PathBuf;
 use std::sync::{mpsc as canal_std, Arc};
@@ -435,8 +435,8 @@ async fn arrancar_tor(
         }
         Err(fallos) => EstadoTor::Error(fallos),
     }));
-    if conectado && actualizaciones.comprobar_al_iniciar {
-        comprobar_version(&cliente, &aviso, &actualizaciones).await;
+    if conectado {
+        comprobar_version(cliente, aviso, &actualizaciones);
     }
 }
 
@@ -464,32 +464,35 @@ fn sondear_arranque(
     })
 }
 
-/// Aislamiento propio de la consulta de versiones: no comparte circuito con
-/// ninguna pestaña (los identificadores de pestaña empiezan en 1).
-const AISLAMIENTO_VERSIONES: u64 = u64::MAX;
-
-/// Consulta por Tor la última versión publicada y avisa si es posterior.
-/// Cualquier fallo solo se anota en el registro de depuración: no es un
-/// incidente ni molesta al usuario.
-async fn comprobar_version(
-    cliente: &ClienteTor,
-    aviso: &AvisoInterfaz,
+/// Consulta por Tor la última versión publicada en el hilo `"aviso-de-version"`
+/// y avisa si es posterior. Cualquier fallo se registra sin bloquear la interfaz
+/// ni provocar pánicos.
+fn comprobar_version(
+    cliente: Arc<ClienteTor>,
+    aviso: AvisoInterfaz,
     cfg: &ConfiguracionActualizaciones,
 ) {
-    let resultado = async {
-        let url = url::Url::parse(&cfg.url_api).map_err(|e| e.to_string())?;
-        let respuesta = cliente
-            .obtener(AISLAMIENTO_VERSIONES, &url)
-            .await
-            .map_err(|e| e.to_string())?;
-        interpretar_ultima_version(respuesta.cuerpo(), env!("CARGO_PKG_VERSION"), cfg)
-    }
-    .await;
-    match resultado {
-        Ok(Some(nueva)) => aviso.enviar(EventoSesion::VersionNueva(nueva)),
-        Ok(None) => {}
-        Err(e) => tracing::info!(error = %e, "no se pudo comprobar la versión"),
-    }
+    let runtime = tokio::runtime::Handle::current();
+    let Some(recibir) = crate::aviso_de_version::arrancar_por_tor(cfg, cliente, runtime) else {
+        return;
+    };
+    tokio::spawn(async move {
+        loop {
+            match recibir.try_recv() {
+                Ok(Some(aviso_version)) => {
+                    aviso.enviar(EventoSesion::VersionNueva(VersionNueva {
+                        version: aviso_version.version,
+                        enlace: aviso_version.enlace,
+                    }));
+                    return;
+                }
+                Ok(None) | Err(canal_std::TryRecvError::Disconnected) => return,
+                Err(canal_std::TryRecvError::Empty) => {
+                    tokio::time::sleep(INTERVALO_SONDEO_ARRANQUE).await;
+                }
+            }
+        }
+    });
 }
 
 /// Verifica periódicamente la trampa de memoria y los canarios.

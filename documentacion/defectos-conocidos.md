@@ -10,7 +10,7 @@ queda por confirmar y cuál sería el siguiente paso. Si encuentras algo que no 
 | D-2 | Worker en Windows | Media | **Corregido en 0.2.1** |
 | D-3 | Worker en Linux / Tails | Alta | Corregido en Linux; Tails sin probar |
 | D-4 | Dependencias | Media | Aceptado con excepción |
-| D-5 | Arranque de Tor en Windows | Alta | Resuelto con parche temporal |
+| D-5 | Arranque de Tor en Windows | Alta | **Corregido en 0.4.0** (Arti 0.49 / `saturating-time` 0.6.0 sin parche) |
 | D-6 | Botón del pánico (Windows) | Crítica | **Corregido en 0.2.0** |
 | D-7 | Texto en árabe, persa y jemer | Baja | Abierto |
 | D-8 | Buscador Torch | Media | **Corregido en 0.2.1** |
@@ -21,7 +21,7 @@ queda por confirmar y cuál sería el siguiente paso. Si encuentras algo que no 
 | D-13 | Diferencias de conexión con Tor Browser | Baja | Decisión de diseño |
 | D-14 | Rastros fuera de la carpeta de WoDW | Baja | Fuera del alcance de una aplicación |
 | D-15 | Vídeo H.264 con POC de tipo 2 | Baja | Abierto (sin fallo observado) |
-| D-16 | Bibliotecas de ventana en Linux | Baja | Documentado; mensaje claro en la siguiente versión |
+| D-16 | Bibliotecas de ventana en Linux | Baja | **Corregido en 0.4.0** (comprobación previa con mensaje claro) |
 
 ## D-1 — El Worker conserva acceso a la red en Windows
 

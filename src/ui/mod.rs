@@ -12,6 +12,7 @@ pub mod motores;
 pub mod panel_accesos;
 pub mod panel_registro;
 pub mod reproductor;
+pub mod requisitos_linux;
 pub mod salida_audio;
 pub mod telemetria;
 pub mod textos;

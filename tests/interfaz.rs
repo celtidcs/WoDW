@@ -164,10 +164,17 @@ fn la_barra_de_navegacion_cabe_en_la_ventana() {
 #[test]
 fn todos_los_botones_se_pueden_dibujar_con_las_fuentes_de_la_app() {
     let ctx = egui::Context::default();
+    wodw::ui::fuentes::instalar(&ctx);
     ctx.run_ui(egui::RawInput::default(), |_| {})
         .drop_without_applying_deltas();
     let fuente = egui::FontId::proportional(14.0);
-    for texto in wodw::ui::textos::TEXTOS_DE_BOTONES {
+    for texto in wodw::ui::textos::TEXTOS_DE_BOTONES.iter().copied().chain([
+        wodw::ui::textos::AVISO_GEMELA,
+        wodw::ui::textos::indicador_ids(wodw::ids::eventos::NivelSeveridad::Informativo),
+        wodw::ui::textos::indicador_ids(wodw::ids::eventos::NivelSeveridad::Medio),
+        wodw::ui::textos::indicador_ids(wodw::ids::eventos::NivelSeveridad::Alto),
+        wodw::ui::textos::indicador_ids(wodw::ids::eventos::NivelSeveridad::Critico),
+    ]) {
         let faltan: String = texto
             .chars()
             // `has_glyph` no ve los emojis aunque se dibujen; un carácter sin

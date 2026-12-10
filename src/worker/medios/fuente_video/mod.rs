@@ -2,18 +2,18 @@
 //! las decodifica y reconstruye cada fotograma como píxeles RGBA nuevos.
 //! Del archivo original solo salen esos píxeles y su instante.
 //!
-//! - MP4 (`mp4`, con `re_mp4`): H.264 con nuestra copia corregida de
-//!   `rusty_h264` (`h264`, Rust sin `unsafe`, ordenada a presentación por
-//!   `reordenacion_h264`) o AV1 con `re_rav1d`.
+//! - MP4 (`mp4`, con `re_mp4`): H.264 con `crust-h264-video-decoder` v0.3.0
+//!   a través del módulo único `decodificacion_h264` (`h264`, Rust sin `unsafe`)
+//!   o AV1 con `re_rav1d`.
 //! - WebM (`matroska`, con `matroska-demuxer`): AV1 con `re_rav1d`.
 //!
 //! Las dimensiones declaradas por el contenedor se comprueban contra el
 //! límite de resolución **antes** de crear ningún decodificador.
 
+pub mod decodificacion_h264;
 mod h264;
 mod matroska;
 mod mp4;
-mod reordenacion_h264;
 
 use super::contenedor::Contenedor;
 use crate::configuracion::ConfiguracionWorker;
